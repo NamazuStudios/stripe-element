@@ -579,4 +579,21 @@ public interface StripeService {
      */
     void recordPaymentReceipt(String transactionId, long amount, String currency, String userId);
 
+    /**
+     * Resolves the PaymentIntent id a paid invoice was settled with, by retrieving the invoice with
+     * its payments expanded. Stripe API 2025-03-31.basil removed the invoice-level
+     * {@code payment_intent} field — the mapping now lives in the invoice's {@code payments}
+     * collection, which is not guaranteed to be present in webhook payloads.
+     *
+     * @param invoiceId Stripe invoice ID ({@code in_...})
+     * @return the most recent payment-intent-type payment's id, or {@code null} when the invoice
+     *         has no payment-intent payment (e.g. paid out of band)
+     */
+    default String resolveInvoicePaymentIntent(String invoiceId) {
+        return resolveInvoicePaymentIntent(invoiceId, defaultMode());
+    }
+
+    /** Mode-aware variant of {@link #resolveInvoicePaymentIntent(String)}. */
+    String resolveInvoicePaymentIntent(String invoiceId, StripeMode mode);
+
 }

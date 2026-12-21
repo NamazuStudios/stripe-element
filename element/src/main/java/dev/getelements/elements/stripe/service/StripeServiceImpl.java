@@ -8,8 +8,9 @@ import com.stripe.param.ChargeListParams;
 import com.stripe.param.CustomerSearchParams;
 import com.stripe.param.CustomerUpdateParams;
 import com.stripe.param.CustomerListParams;
+import com.stripe.param.InvoiceCreatePreviewParams;
 import com.stripe.param.InvoiceListParams;
-import com.stripe.param.InvoiceUpcomingParams;
+import com.stripe.param.InvoiceRetrieveParams;
 import com.stripe.param.PaymentIntentListParams;
 import com.stripe.param.PriceListParams;
 import com.stripe.param.ProductListParams;
@@ -179,7 +180,7 @@ public class StripeServiceImpl implements StripeService {
 
             final var params = SetupIntentCreateParams.builder()
                     .setCustomer(customerId)
-                    .addPaymentMethodType("card")
+                    .addAllowedPaymentMethodType(SetupIntentCreateParams.AllowedPaymentMethodType.CARD)
                     .build();
 
             final var intent = gateway.createSetupIntent(params, mode);
@@ -334,7 +335,12 @@ public class StripeServiceImpl implements StripeService {
         try {
 
             final var paramsBuilder = SubscriptionCreateParams.builder()
-                    .setCustomer(customerId);
+                    .setCustomer(customerId)
+                    // Flexible billing mode raises the item cap from 20 to 100 (API version
+                    // 2026-08-26.dahlia+), which the plan-subscription catalog needs headroom for.
+                    .setBillingMode(SubscriptionCreateParams.BillingMode.builder()
+                            .setType(SubscriptionCreateParams.BillingMode.Type.FLEXIBLE)
+                            .build());
 
             final var priceIds = resolvePriceIds(request);
             validateSharedCurrency(priceIds, mode);
@@ -1030,7 +1036,7 @@ public class StripeServiceImpl implements StripeService {
             return gateway.listInvoices(builder.build(), mode).getData().stream()
                     .map(inv -> new InvoiceSummary(
                             inv.getId(),
-                            inv.getSubscription(),
+                            StripeInvoiceCompat.subscriptionId(inv),
                             inv.getAmountPaid(),
                             inv.getCurrency(),
                             inv.getStatus(),
@@ -1079,18 +1085,18 @@ public class StripeServiceImpl implements StripeService {
 
         try {
 
-            final var params = InvoiceUpcomingParams.builder()
+            final var params = InvoiceCreatePreviewParams.builder()
                     .setCustomer(customerId)
                     .build();
 
-            final var invoice = gateway.retrieveUpcomingInvoice(params, mode);
+            final var invoice = gateway.previewInvoice(params, mode);
 
             final var lines = invoice.getLines().getData().stream()
                     .map(line -> new UpcomingInvoiceSummary.UpcomingInvoiceLine(
                             line.getDescription(),
                             line.getAmount() != null ? line.getAmount() : 0L,
                             line.getQuantity(),
-                            line.getType()))
+                            invoiceLineType(line)))
                     .toList();
 
             return Optional.of(new UpcomingInvoiceSummary(
@@ -1258,10 +1264,50 @@ public class StripeServiceImpl implements StripeService {
                 txn.getDao(ReceiptDao.class).createReceipt(receipt));
     }
 
+    @Override
+    public String resolveInvoicePaymentIntent(String invoiceId, StripeMode mode) {
+        try {
+            final var params = InvoiceRetrieveParams.builder()
+                    .addExpand("payments.data.payment.payment_intent")
+                    .build();
+            return StripeInvoiceCompat.paymentIntentId(gateway.retrieveInvoice(invoiceId, params, mode));
+        } catch (StripeException e) {
+            throw stripeError(e);
+        }
+    }
+
+    /**
+     * The subscription's next renewal boundary. Stripe API 2025-03-31.basil removed the
+     * subscription-level {@code current_period_end} (multiple items may bill on different cycles);
+     * the latest item period end is used as the subscription-wide "renews by" timestamp.
+     */
+    /**
+     * Derives the legacy line "type" label ({@code subscription} / {@code invoiceitem}) from the
+     * line's basil+ {@code parent} — Stripe API 2025-03-31.basil removed
+     * {@code InvoiceLineItem.type}.
+     */
+    private static String invoiceLineType(com.stripe.model.InvoiceLineItem line) {
+        if (line.getParent() == null || line.getParent().getSubscriptionItemDetails() == null) {
+            return "invoiceitem";
+        }
+        return "subscription";
+    }
+
+    private static Instant subscriptionPeriodEnd(com.stripe.model.Subscription sub) {
+        if (sub.getItems() == null || sub.getItems().getData() == null) {
+            return null;
+        }
+        return sub.getItems().getData().stream()
+                .map(com.stripe.model.SubscriptionItem::getCurrentPeriodEnd)
+                .filter(Objects::nonNull)
+                .max(Long::compare)
+                .map(Instant::ofEpochSecond)
+                .orElse(null);
+    }
+
     private SubscriptionStatusResponse toStatusResponse(com.stripe.model.Subscription sub) {
-        final var periodEnd = sub.getCurrentPeriodEnd() != null
-                ? Instant.ofEpochSecond(sub.getCurrentPeriodEnd()).toString()
-                : null;
+        final var periodEndInstant = subscriptionPeriodEnd(sub);
+        final var periodEnd = periodEndInstant != null ? periodEndInstant.toString() : null;
         final var items = sub.getItems() != null && sub.getItems().getData() != null
                 ? sub.getItems().getData().stream()
                         .map(item -> new SubscriptionItemSummary(

@@ -30,7 +30,8 @@ import com.stripe.param.ChargeListParams;
 import com.stripe.param.CustomerCreateParams;
 import com.stripe.param.CustomerListParams;
 import com.stripe.param.CustomerListPaymentMethodsParams;
-import com.stripe.param.InvoiceUpcomingParams;
+import com.stripe.param.InvoiceCreatePreviewParams;
+import com.stripe.param.InvoiceRetrieveParams;
 import com.stripe.param.PaymentIntentListParams;
 import com.stripe.param.CustomerSearchParams;
 import com.stripe.param.CustomerUpdateParams;
@@ -172,8 +173,13 @@ class LiveStripeGateway implements StripeGateway {
     }
 
     @Override
-    public Invoice retrieveUpcomingInvoice(InvoiceUpcomingParams params, StripeMode mode) throws StripeException {
-        return Invoice.upcoming(params);
+    public Invoice previewInvoice(InvoiceCreatePreviewParams params, StripeMode mode) throws StripeException {
+        return Invoice.createPreview(params);
+    }
+
+    @Override
+    public Invoice retrieveInvoice(String invoiceId, InvoiceRetrieveParams params, StripeMode mode) throws StripeException {
+        return Invoice.retrieve(invoiceId, params, (com.stripe.net.RequestOptions) null);
     }
 
     @Override

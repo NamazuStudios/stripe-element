@@ -179,7 +179,7 @@ class StripeServiceImplTest {
         final var sub = mock(Subscription.class);
         when(sub.getId()).thenReturn("sub_test_001");
         when(sub.getStatus()).thenReturn("active");
-        when(sub.getCurrentPeriodEnd()).thenReturn(1893456000L);
+        stubSubscriptionPeriodEnd(sub, 1893456000L);
         when(gateway.retrieveSubscription("sub_test_001", StripeMode.PRODUCTION)).thenReturn(sub);
 
         final var response = service.getSubscriptionStatus("sub_test_001");
@@ -194,7 +194,6 @@ class StripeServiceImplTest {
         final var sub = mock(Subscription.class);
         when(sub.getId()).thenReturn("sub_test_002");
         when(sub.getStatus()).thenReturn("canceled");
-        when(sub.getCurrentPeriodEnd()).thenReturn(null);
         when(gateway.retrieveSubscription("sub_test_002", StripeMode.PRODUCTION)).thenReturn(sub);
 
         assertNull(service.getSubscriptionStatus("sub_test_002").currentPeriodEnd());
@@ -284,7 +283,7 @@ class StripeServiceImplTest {
         final var sub = mock(Subscription.class);
         when(sub.getId()).thenReturn("sub_001");
         when(sub.getStatus()).thenReturn("active");
-        when(sub.getCurrentPeriodEnd()).thenReturn(1893456000L);
+        stubSubscriptionPeriodEnd(sub, 1893456000L);
         when(subscriptionCollection.getData()).thenReturn(List.of(sub));
         when(subscriptionCollection.getHasMore()).thenReturn(false);
         when(gateway.listSubscriptions(any(), any())).thenReturn(subscriptionCollection);
@@ -510,7 +509,7 @@ class StripeServiceImplTest {
         final var sub = mock(Subscription.class);
         when(sub.getId()).thenReturn("sub_new");
         when(sub.getStatus()).thenReturn("active");
-        when(sub.getCurrentPeriodEnd()).thenReturn(1893456000L);
+        stubSubscriptionPeriodEnd(sub, 1893456000L);
         when(gateway.createSubscription(any(), isNull(), any())).thenReturn(sub);
 
         final var result = service.createSubscription("cus_test", CreateSubscriptionRequest.of("price_test"));
@@ -523,7 +522,6 @@ class StripeServiceImplTest {
     @Test
     void createSubscription_passesCustomerAndPriceToGateway() throws StripeException {
         final var sub = mock(Subscription.class);
-        when(sub.getCurrentPeriodEnd()).thenReturn(null);
         when(gateway.createSubscription(any(), isNull(), any())).thenReturn(sub);
 
         service.createSubscription("cus_abc", CreateSubscriptionRequest.of("price_xyz"));
@@ -532,12 +530,13 @@ class StripeServiceImplTest {
         verify(gateway).createSubscription(captor.capture(), isNull(), any());
         assertEquals("cus_abc", captor.getValue().getCustomer());
         assertEquals("price_xyz", captor.getValue().getItems().getFirst().getPrice());
+        assertEquals(SubscriptionCreateParams.BillingMode.Type.FLEXIBLE,
+                captor.getValue().getBillingMode().getType());
     }
 
     @Test
     void createSubscription_withMetadataAndIdempotencyKey_passesThrough() throws StripeException {
         final var sub = mock(Subscription.class);
-        when(sub.getCurrentPeriodEnd()).thenReturn(null);
         when(gateway.createSubscription(any(), eq("sub-idem-key"), any())).thenReturn(sub);
 
         final var request = new CreateSubscriptionRequest("price_xyz", "Gold plan", Map.of("org_id", "org_001"), "sub-idem-key");
@@ -561,7 +560,6 @@ class StripeServiceImplTest {
     @Test
     void createSubscription_withPriceIds_buildsOneItemPerPrice() throws StripeException {
         final var sub = mock(Subscription.class);
-        when(sub.getCurrentPeriodEnd()).thenReturn(null);
         when(gateway.createSubscription(any(), isNull(), any())).thenReturn(sub);
 
         service.createSubscription("cus_abc", CreateSubscriptionRequest.ofPrices(List.of("price_a", "price_b")));
@@ -591,7 +589,6 @@ class StripeServiceImplTest {
     @Test
     void createSubscription_withDuplicatePriceIds_deduplicates() throws StripeException {
         final var sub = mock(Subscription.class);
-        when(sub.getCurrentPeriodEnd()).thenReturn(null);
         when(gateway.createSubscription(any(), isNull(), any())).thenReturn(sub);
 
         service.createSubscription("cus_abc", CreateSubscriptionRequest.ofPrices(List.of("price_a", "price_a")));
@@ -616,7 +613,6 @@ class StripeServiceImplTest {
     @Test
     void createSubscription_withSharedCurrency_proceeds() throws StripeException {
         final var sub = mock(Subscription.class);
-        when(sub.getCurrentPeriodEnd()).thenReturn(null);
         final var usd = priceWithCurrency("usd");
         when(gateway.retrievePrice(any(), any())).thenReturn(usd);
         when(gateway.createSubscription(any(), isNull(), any())).thenReturn(sub);
@@ -643,6 +639,18 @@ class StripeServiceImplTest {
         return price;
     }
 
+    /**
+     * Basil+ subscriptions carry no top-level period end — {@code toStatusResponse} derives it
+     * from the subscription items' {@code current_period_end}.
+     */
+    private void stubSubscriptionPeriodEnd(Subscription sub, Long epochSecond) {
+        final var si = mock(com.stripe.model.SubscriptionItem.class);
+        when(si.getCurrentPeriodEnd()).thenReturn(epochSecond);
+        final var collection = mock(com.stripe.model.SubscriptionItemCollection.class);
+        when(collection.getData()).thenReturn(List.of(si));
+        when(sub.getItems()).thenReturn(collection);
+    }
+
     @Test
     void getSubscriptionStatus_mapsItems() throws StripeException {
         final var si = subscriptionItem("si_a", "price_a");
@@ -651,7 +659,6 @@ class StripeServiceImplTest {
         final var sub = mock(Subscription.class);
         when(sub.getId()).thenReturn("sub_live");
         when(sub.getStatus()).thenReturn("active");
-        when(sub.getCurrentPeriodEnd()).thenReturn(null);
         when(sub.getItems()).thenReturn(itemCollection);
         when(gateway.retrieveSubscription("sub_live", StripeMode.PRODUCTION)).thenReturn(sub);
 
@@ -673,7 +680,6 @@ class StripeServiceImplTest {
         when(gateway.retrieveSubscription("sub_live", StripeMode.PRODUCTION)).thenReturn(current);
 
         final var updated = mock(Subscription.class);
-        when(updated.getCurrentPeriodEnd()).thenReturn(null);
         when(gateway.updateSubscription(eq("sub_live"), any(), isNull(), any())).thenReturn(updated);
 
         service.updateSubscriptionItems("sub_live", List.of("price_a", "price_c"), null);
@@ -703,7 +709,6 @@ class StripeServiceImplTest {
         when(gateway.retrieveSubscription("sub_live", StripeMode.PRODUCTION)).thenReturn(current);
 
         final var updated = mock(Subscription.class);
-        when(updated.getCurrentPeriodEnd()).thenReturn(null);
         when(gateway.updateSubscription(eq("sub_live"), any(), isNull(), any())).thenReturn(updated);
 
         service.updateSubscriptionItems("sub_live", List.of("price_a"), null);
@@ -733,7 +738,6 @@ class StripeServiceImplTest {
         when(gateway.retrieveSubscription("sub_live", StripeMode.PRODUCTION)).thenReturn(current);
 
         final var updated = mock(Subscription.class);
-        when(updated.getCurrentPeriodEnd()).thenReturn(null);
         when(gateway.updateSubscription(eq("sub_live"), any(), isNull(), any())).thenReturn(updated);
 
         service.updateSubscriptionItems("sub_live", List.of("price_a", "price_a"), null);
@@ -756,6 +760,24 @@ class StripeServiceImplTest {
         verify(gateway, never()).updateSubscription(any(), any(), any(), any());
     }
 
+    @Test
+    void resolveInvoicePaymentIntent_expandsPaymentsAndReturnsIntentId() throws StripeException {
+        final var payment = mock(com.stripe.model.InvoicePayment.class);
+        final var paymentRef = mock(com.stripe.model.InvoicePayment.Payment.class);
+        when(paymentRef.getPaymentIntent()).thenReturn("pi_resolved");
+        when(payment.getPayment()).thenReturn(paymentRef);
+        final var payments = mock(com.stripe.model.InvoicePaymentCollection.class);
+        when(payments.getData()).thenReturn(List.of(payment));
+        final var invoice = mock(Invoice.class);
+        when(invoice.getPayments()).thenReturn(payments);
+        when(gateway.retrieveInvoice(eq("in_001"), any(), any())).thenReturn(invoice);
+
+        assertEquals("pi_resolved", service.resolveInvoicePaymentIntent("in_001"));
+
+        verify(gateway).retrieveInvoice(eq("in_001"), argThat(p ->
+                p.getExpand().contains("payments.data.payment.payment_intent")), any());
+    }
+
     // --- cancelSubscription ---
 
     @Test
@@ -763,7 +785,6 @@ class StripeServiceImplTest {
         final var sub = mock(Subscription.class);
         when(sub.getId()).thenReturn("sub_cancel");
         when(sub.getStatus()).thenReturn("canceled");
-        when(sub.getCurrentPeriodEnd()).thenReturn(null);
         when(gateway.cancelSubscription("sub_cancel", StripeMode.PRODUCTION)).thenReturn(sub);
 
         final var result = service.cancelSubscription("sub_cancel");
@@ -1028,7 +1049,11 @@ class StripeServiceImplTest {
     void listInvoices_mapsResponseCorrectly() throws StripeException {
         final var invoice = mock(Invoice.class);
         when(invoice.getId()).thenReturn("in_001");
-        when(invoice.getSubscription()).thenReturn("sub_001");
+        final var subDetails = mock(com.stripe.model.Invoice.Parent.SubscriptionDetails.class);
+        when(subDetails.getSubscription()).thenReturn("sub_001");
+        final var parent = mock(com.stripe.model.Invoice.Parent.class);
+        when(parent.getSubscriptionDetails()).thenReturn(subDetails);
+        when(invoice.getParent()).thenReturn(parent);
         when(invoice.getAmountPaid()).thenReturn(999L);
         when(invoice.getCurrency()).thenReturn("usd");
         when(invoice.getStatus()).thenReturn("paid");
@@ -1244,7 +1269,7 @@ class StripeServiceImplTest {
         when(line.getDescription()).thenReturn("1 × API Requests (at $0.01 / request)");
         when(line.getAmount()).thenReturn(1250L);
         when(line.getQuantity()).thenReturn(1250L);
-        when(line.getType()).thenReturn("invoiceitem");
+        when(line.getParent()).thenReturn(null);
         final var lineCollection = mock(com.stripe.model.InvoiceLineItemCollection.class);
         when(lineCollection.getData()).thenReturn(List.of(line));
         final var invoice = mock(Invoice.class);
@@ -1253,7 +1278,7 @@ class StripeServiceImplTest {
         when(invoice.getCurrency()).thenReturn("usd");
         when(invoice.getPeriodStart()).thenReturn(1700000000L);
         when(invoice.getPeriodEnd()).thenReturn(1700086400L);
-        when(gateway.retrieveUpcomingInvoice(any(), any())).thenReturn(invoice);
+        when(gateway.previewInvoice(any(), any())).thenReturn(invoice);
 
         final var result = service.getUpcomingInvoice("cus_test");
 
@@ -1262,14 +1287,15 @@ class StripeServiceImplTest {
         assertEquals("usd", result.get().currency());
         assertEquals(1, result.get().lines().size());
         assertEquals(1250L, result.get().lines().getFirst().quantity());
-        verify(gateway).retrieveUpcomingInvoice(argThat(p -> "cus_test".equals(p.getCustomer())), any());
+        assertEquals("invoiceitem", result.get().lines().getFirst().type());
+        verify(gateway).previewInvoice(argThat(p -> "cus_test".equals(p.getCustomer())), any());
     }
 
     @Test
     void getUpcomingInvoice_404_returnsEmpty() throws StripeException {
         final var e = mock(InvalidRequestException.class);
         when(e.getStatusCode()).thenReturn(404);
-        when(gateway.retrieveUpcomingInvoice(any(), any())).thenThrow(e);
+        when(gateway.previewInvoice(any(), any())).thenThrow(e);
 
         assertTrue(service.getUpcomingInvoice("cus_test").isEmpty());
     }
@@ -1278,7 +1304,7 @@ class StripeServiceImplTest {
     void getUpcomingInvoice_otherInvalidRequest_wrapsAsBadRequest() throws StripeException {
         final var e = mock(InvalidRequestException.class);
         when(e.getStatusCode()).thenReturn(400);
-        when(gateway.retrieveUpcomingInvoice(any(), any())).thenThrow(e);
+        when(gateway.previewInvoice(any(), any())).thenThrow(e);
 
         assertThrows(BadRequestException.class, () -> service.getUpcomingInvoice("cus_test"));
     }

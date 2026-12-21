@@ -333,11 +333,14 @@ class StripeWebhookEndpointTest {
     void invoicePaymentSucceeded_publishesTypedEventAndSavesReceipt() throws Exception {
 
         final String payload = """
-                {"id":"evt_inv_1","object":"event","api_version":"2024-04-10",
+                {"id":"evt_inv_1","object":"event","api_version":"2025-03-31.basil",
                  "created":1234567890,"livemode":false,
                  "type":"invoice.payment_succeeded",
                  "data":{"object":{"id":"in_001","object":"invoice",
-                 "payment_intent":"pi_inv_001","amount_paid":999,"currency":"usd",
+                 "payments":{"object":"list","data":[
+                    {"id":"ip_001","object":"invoice_payment","status":"paid",
+                     "payment":{"type":"payment_intent","payment_intent":"pi_inv_001"}}]},
+                 "amount_paid":999,"currency":"usd",
                  "metadata":{"userId":"user_xyz"}}}}""";
 
         endpoint.receiveWebhook(payload, sig(payload));
@@ -357,11 +360,12 @@ class StripeWebhookEndpointTest {
     void invoicePaymentFailed_publishesCorrectEvent() throws Exception {
 
         final String payload = """
-                {"id":"evt_inv_fail_1","object":"event","api_version":"2024-04-10",
+                {"id":"evt_inv_fail_1","object":"event","api_version":"2025-03-31.basil",
                  "created":1234567890,"livemode":false,
                  "type":"invoice.payment_failed",
                  "data":{"object":{"id":"in_002","object":"invoice",
-                 "subscription":"sub_fail_001","customer":"cus_fail_001",
+                 "parent":{"type":"subscription_details","subscription_details":{"subscription":"sub_fail_001"}},
+                 "customer":"cus_fail_001",
                  "last_finalization_error":{"message":"Your card has insufficient funds."}}}}""";
 
         endpoint.receiveWebhook(payload, sig(payload));

@@ -28,6 +28,13 @@ mvn -pl debug exec:java
 
 ## Configuration
 
+> **SDK / API version note:** the Element builds against `stripe-java` 35.x, which speaks Stripe
+> API `2025-03-31.basil` or later. The Stripe account this Element is configured with must have its
+> API version pinned accordingly (**Workbench → API version upgrade**), and the webhook endpoint
+> should be created on the same version — older-version payloads no longer carry fields this
+> Element reads (e.g. `invoice.payment_intent`, `invoice.subscription`, subscription-level
+> `current_period_end`).
+
 Stripe credentials are configured through the **Configuration** tab of the dashboard plugin
 (`PUT /element/stripe/api/stripe/config`), which persists them to the database — the single
 source of truth. There are no attribute-based fallbacks for credentials: a mode with no saved
