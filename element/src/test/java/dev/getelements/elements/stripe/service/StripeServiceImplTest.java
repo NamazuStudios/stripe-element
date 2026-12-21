@@ -20,6 +20,7 @@ import com.stripe.param.PriceListParams;
 import com.stripe.param.ProductListParams;
 import com.stripe.param.SubscriptionCreateParams;
 import com.stripe.param.SubscriptionListParams;
+import com.stripe.param.SubscriptionUpdateParams;
 import com.stripe.param.billingportal.SessionCreateParams;
 import dev.getelements.elements.stripe.model.CreateCheckoutSessionRequest;
 import dev.getelements.elements.stripe.model.CreateSubscriptionRequest;
@@ -555,6 +556,204 @@ class StripeServiceImplTest {
 
         assertThrows(InternalServerErrorException.class,
                 () -> service.createSubscription("cus_test", CreateSubscriptionRequest.of("price_test")));
+    }
+
+    @Test
+    void createSubscription_withPriceIds_buildsOneItemPerPrice() throws StripeException {
+        final var sub = mock(Subscription.class);
+        when(sub.getCurrentPeriodEnd()).thenReturn(null);
+        when(gateway.createSubscription(any(), isNull(), any())).thenReturn(sub);
+
+        service.createSubscription("cus_abc", CreateSubscriptionRequest.ofPrices(List.of("price_a", "price_b")));
+
+        final var captor = ArgumentCaptor.forClass(SubscriptionCreateParams.class);
+        verify(gateway).createSubscription(captor.capture(), isNull(), any());
+        final var items = captor.getValue().getItems();
+        assertEquals(2, items.size());
+        assertEquals("price_a", items.get(0).getPrice());
+        assertEquals("price_b", items.get(1).getPrice());
+    }
+
+    @Test
+    void createSubscription_withBothPriceForms_rejected() {
+        final var request = new CreateSubscriptionRequest("price_a", null, null, null, List.of("price_b"));
+        assertThrows(IllegalArgumentException.class, () -> service.createSubscription("cus_abc", request));
+        verifyNoInteractions(gateway);
+    }
+
+    @Test
+    void createSubscription_withNeitherPriceForm_rejected() {
+        final var request = new CreateSubscriptionRequest(null, null, null, null, List.of());
+        assertThrows(IllegalArgumentException.class, () -> service.createSubscription("cus_abc", request));
+        verifyNoInteractions(gateway);
+    }
+
+    @Test
+    void createSubscription_withDuplicatePriceIds_deduplicates() throws StripeException {
+        final var sub = mock(Subscription.class);
+        when(sub.getCurrentPeriodEnd()).thenReturn(null);
+        when(gateway.createSubscription(any(), isNull(), any())).thenReturn(sub);
+
+        service.createSubscription("cus_abc", CreateSubscriptionRequest.ofPrices(List.of("price_a", "price_a")));
+
+        final var captor = ArgumentCaptor.forClass(SubscriptionCreateParams.class);
+        verify(gateway).createSubscription(captor.capture(), isNull(), any());
+        assertEquals(1, captor.getValue().getItems().size());
+    }
+
+    @Test
+    void createSubscription_withMixedCurrencyPrices_rejected() throws StripeException {
+        final var usd = priceWithCurrency("usd");
+        final var eur = priceWithCurrency("eur");
+        when(gateway.retrievePrice(eq("price_a"), any())).thenReturn(usd);
+        when(gateway.retrievePrice(eq("price_b"), any())).thenReturn(eur);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.createSubscription("cus_abc", CreateSubscriptionRequest.ofPrices(List.of("price_a", "price_b"))));
+        verify(gateway, never()).createSubscription(any(), any(), any());
+    }
+
+    @Test
+    void createSubscription_withSharedCurrency_proceeds() throws StripeException {
+        final var sub = mock(Subscription.class);
+        when(sub.getCurrentPeriodEnd()).thenReturn(null);
+        final var usd = priceWithCurrency("usd");
+        when(gateway.retrievePrice(any(), any())).thenReturn(usd);
+        when(gateway.createSubscription(any(), isNull(), any())).thenReturn(sub);
+
+        service.createSubscription("cus_abc", CreateSubscriptionRequest.ofPrices(List.of("price_a", "price_b")));
+
+        verify(gateway).createSubscription(any(), isNull(), any());
+    }
+
+    // --- updateSubscriptionItems ---
+
+    private com.stripe.model.SubscriptionItem subscriptionItem(String id, String priceId) {
+        final var item = mock(com.stripe.model.SubscriptionItem.class);
+        when(item.getId()).thenReturn(id);
+        final var price = mock(Price.class);
+        when(price.getId()).thenReturn(priceId);
+        when(item.getPrice()).thenReturn(price);
+        return item;
+    }
+
+    private Price priceWithCurrency(String currency) {
+        final var price = mock(Price.class);
+        when(price.getCurrency()).thenReturn(currency);
+        return price;
+    }
+
+    @Test
+    void getSubscriptionStatus_mapsItems() throws StripeException {
+        final var si = subscriptionItem("si_a", "price_a");
+        final var itemCollection = mock(com.stripe.model.SubscriptionItemCollection.class);
+        when(itemCollection.getData()).thenReturn(List.of(si));
+        final var sub = mock(Subscription.class);
+        when(sub.getId()).thenReturn("sub_live");
+        when(sub.getStatus()).thenReturn("active");
+        when(sub.getCurrentPeriodEnd()).thenReturn(null);
+        when(sub.getItems()).thenReturn(itemCollection);
+        when(gateway.retrieveSubscription("sub_live", StripeMode.PRODUCTION)).thenReturn(sub);
+
+        final var result = service.getSubscriptionStatus("sub_live");
+
+        assertEquals(1, result.items().size());
+        assertEquals("si_a", result.items().getFirst().id());
+        assertEquals("price_a", result.items().getFirst().priceId());
+    }
+
+    @Test
+    void updateSubscriptionItems_keepsAddsAndDeletes() throws StripeException {
+        final var siA = subscriptionItem("si_a", "price_a");
+        final var siB = subscriptionItem("si_b", "price_b");
+        final var itemCollection = mock(com.stripe.model.SubscriptionItemCollection.class);
+        when(itemCollection.getData()).thenReturn(List.of(siA, siB));
+        final var current = mock(Subscription.class);
+        when(current.getItems()).thenReturn(itemCollection);
+        when(gateway.retrieveSubscription("sub_live", StripeMode.PRODUCTION)).thenReturn(current);
+
+        final var updated = mock(Subscription.class);
+        when(updated.getCurrentPeriodEnd()).thenReturn(null);
+        when(gateway.updateSubscription(eq("sub_live"), any(), isNull(), any())).thenReturn(updated);
+
+        service.updateSubscriptionItems("sub_live", List.of("price_a", "price_c"), null);
+
+        final var captor = ArgumentCaptor.forClass(SubscriptionUpdateParams.class);
+        verify(gateway).updateSubscription(eq("sub_live"), captor.capture(), isNull(), any());
+        final var items = captor.getValue().getItems();
+        // price_a kept (by id), price_c added, price_b deleted
+        assertEquals(3, items.size());
+        final var kept = items.stream().filter(i -> "price_a".equals(i.getPrice())).findFirst().orElseThrow();
+        assertEquals("si_a", kept.getId());
+        assertNull(kept.getDeleted());
+        final var added = items.stream().filter(i -> "price_c".equals(i.getPrice())).findFirst().orElseThrow();
+        assertNull(added.getId());
+        final var deleted = items.stream().filter(i -> Boolean.TRUE.equals(i.getDeleted())).findFirst().orElseThrow();
+        assertEquals("si_b", deleted.getId());
+        assertNull(deleted.getPrice());
+    }
+
+    @Test
+    void updateSubscriptionItems_idempotentWhenAlreadyMatching() throws StripeException {
+        final var siA = subscriptionItem("si_a", "price_a");
+        final var itemCollection = mock(com.stripe.model.SubscriptionItemCollection.class);
+        when(itemCollection.getData()).thenReturn(List.of(siA));
+        final var current = mock(Subscription.class);
+        when(current.getItems()).thenReturn(itemCollection);
+        when(gateway.retrieveSubscription("sub_live", StripeMode.PRODUCTION)).thenReturn(current);
+
+        final var updated = mock(Subscription.class);
+        when(updated.getCurrentPeriodEnd()).thenReturn(null);
+        when(gateway.updateSubscription(eq("sub_live"), any(), isNull(), any())).thenReturn(updated);
+
+        service.updateSubscriptionItems("sub_live", List.of("price_a"), null);
+
+        final var captor = ArgumentCaptor.forClass(SubscriptionUpdateParams.class);
+        verify(gateway).updateSubscription(eq("sub_live"), captor.capture(), isNull(), any());
+        final var items = captor.getValue().getItems();
+        assertEquals(1, items.size());
+        assertEquals("si_a", items.getFirst().getId());
+        assertEquals("price_a", items.getFirst().getPrice());
+    }
+
+    @Test
+    void updateSubscriptionItems_emptyPriceList_rejected() {
+        assertThrows(IllegalArgumentException.class,
+                () -> service.updateSubscriptionItems("sub_live", List.<String>of(), null));
+        verifyNoInteractions(gateway);
+    }
+
+    @Test
+    void updateSubscriptionItems_withDuplicatePriceIds_deduplicates() throws StripeException {
+        final var siA = subscriptionItem("si_a", "price_a");
+        final var itemCollection = mock(com.stripe.model.SubscriptionItemCollection.class);
+        when(itemCollection.getData()).thenReturn(List.of(siA));
+        final var current = mock(Subscription.class);
+        when(current.getItems()).thenReturn(itemCollection);
+        when(gateway.retrieveSubscription("sub_live", StripeMode.PRODUCTION)).thenReturn(current);
+
+        final var updated = mock(Subscription.class);
+        when(updated.getCurrentPeriodEnd()).thenReturn(null);
+        when(gateway.updateSubscription(eq("sub_live"), any(), isNull(), any())).thenReturn(updated);
+
+        service.updateSubscriptionItems("sub_live", List.of("price_a", "price_a"), null);
+
+        final var captor = ArgumentCaptor.forClass(SubscriptionUpdateParams.class);
+        verify(gateway).updateSubscription(eq("sub_live"), captor.capture(), isNull(), any());
+        assertEquals(1, captor.getValue().getItems().size());
+    }
+
+    @Test
+    void updateSubscriptionItems_withMixedCurrencyPrices_rejected() throws StripeException {
+        when(gateway.retrieveSubscription(eq("sub_live"), any())).thenReturn(mock(Subscription.class));
+        final var usd = priceWithCurrency("usd");
+        final var eur = priceWithCurrency("eur");
+        when(gateway.retrievePrice(eq("price_a"), any())).thenReturn(usd);
+        when(gateway.retrievePrice(eq("price_b"), any())).thenReturn(eur);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.updateSubscriptionItems("sub_live", List.of("price_a", "price_b"), null));
+        verify(gateway, never()).updateSubscription(any(), any(), any(), any());
     }
 
     // --- cancelSubscription ---

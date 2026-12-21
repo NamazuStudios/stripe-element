@@ -23,6 +23,7 @@ import dev.getelements.elements.stripe.model.RecordMeterEventRequest;
 import dev.getelements.elements.stripe.model.StripeMode;
 import dev.getelements.elements.stripe.model.SubscriptionListResponse;
 import dev.getelements.elements.stripe.model.SubscriptionStatusResponse;
+import dev.getelements.elements.stripe.model.UpdateSubscriptionItemsRequest;
 import dev.getelements.elements.stripe.model.UpdateCustomerRequest;
 
 import java.util.List;
@@ -42,6 +43,7 @@ import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
@@ -165,6 +167,29 @@ public class StripePaymentEndpoint {
         return mode != null
                 ? stripeService.cancelSubscription(subscriptionId, mode)
                 : stripeService.cancelSubscription(subscriptionId);
+    }
+
+    @PUT
+    @Path("/subscription/{subscriptionId}/items")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(
+            summary = "Replace a subscription's items",
+            description = "Reconciles the subscription's items to exactly the given price set: items on listed " +
+                    "prices are kept, missing prices are added, and items on unlisted prices are deleted. Use this " +
+                    "to add a newly metered product to a live plan subscription without cancel-and-recreate. " +
+                    "Idempotent when the items already match. A metered price must exist on at most one live " +
+                    "subscription per customer — duplicates double-bill every meter event.",
+            security = {@SecurityRequirement(name = SESSION_SECRET)}
+    )
+    public SubscriptionStatusResponse updateSubscriptionItems(
+            @PathParam("subscriptionId") String subscriptionId,
+            UpdateSubscriptionItemsRequest request,
+            @Parameter(description = "sandbox or production") @HeaderParam(MODE_HEADER) String modeHeader) {
+        final var mode = parseMode(modeHeader);
+        return mode != null
+                ? stripeService.updateSubscriptionItems(subscriptionId, request.priceIds(), null, mode)
+                : stripeService.updateSubscriptionItems(subscriptionId, request.priceIds(), null);
     }
 
     @POST

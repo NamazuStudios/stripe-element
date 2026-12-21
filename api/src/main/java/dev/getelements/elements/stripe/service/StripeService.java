@@ -142,6 +142,28 @@ public interface StripeService {
     SubscriptionStatusResponse createSubscription(String customerId, CreateSubscriptionRequest request, StripeMode mode);
 
     /**
+     * Replaces the subscription's items so they bill exactly {@code priceIds}: items already on a
+     * listed price are kept, missing prices are added as new items, and items on unlisted prices
+     * are deleted. Use for reconciling a live subscription against a desired price catalog — e.g.
+     * adding a newly metered product to an existing plan subscription — without cancel-and-recreate
+     * (which would lose period continuity). Idempotent when the items already match the list.
+     *
+     * <p>Hard invariant for callers: a metered price must exist on <strong>at most one live
+     * subscription per customer</strong> — a duplicate subscription carrying the same metered price
+     * double-bills every meter event posted against that meter.</p>
+     *
+     * @param subscriptionId Stripe subscription ID ({@code sub_...})
+     * @param priceIds       the desired price set ({@code price_...}); must be non-empty
+     * @param idempotencyKey optional caller-supplied idempotency key for the update call
+     */
+    default SubscriptionStatusResponse updateSubscriptionItems(String subscriptionId, List<String> priceIds, String idempotencyKey) {
+        return updateSubscriptionItems(subscriptionId, priceIds, idempotencyKey, defaultMode());
+    }
+
+    /** Mode-aware variant of {@link #updateSubscriptionItems(String, List, String)}. */
+    SubscriptionStatusResponse updateSubscriptionItems(String subscriptionId, List<String> priceIds, String idempotencyKey, StripeMode mode);
+
+    /**
      * Retrieves the current status of a single Stripe subscription.
      *
      * @param subscriptionId Stripe subscription ID ({@code sub_...})

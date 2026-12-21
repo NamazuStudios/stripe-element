@@ -44,6 +44,7 @@ import com.stripe.param.SetupIntentCreateParams;
 import com.stripe.param.SubscriptionCancelParams;
 import com.stripe.param.SubscriptionCreateParams;
 import com.stripe.param.SubscriptionListParams;
+import com.stripe.param.SubscriptionUpdateParams;
 import com.stripe.param.billing.MeterEventCreateParams;
 import com.stripe.param.billing.MeterEventSummaryListParams;
 import com.stripe.param.billing.MeterListParams;
@@ -98,6 +99,11 @@ public class DefaultStripeGateway implements StripeGateway {
     @Override
     public Subscription createSubscription(SubscriptionCreateParams params, String idempotencyKey, StripeMode mode) throws StripeException {
         return Subscription.create(params, options(mode, idempotencyKey));
+    }
+
+    @Override
+    public Subscription updateSubscription(String subscriptionId, SubscriptionUpdateParams params, String idempotencyKey, StripeMode mode) throws StripeException {
+        return Subscription.retrieve(subscriptionId, options(mode)).update(params, options(mode, idempotencyKey));
     }
 
     @Override

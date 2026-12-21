@@ -43,6 +43,7 @@ import com.stripe.param.SetupIntentCreateParams;
 import com.stripe.param.SubscriptionCancelParams;
 import com.stripe.param.SubscriptionCreateParams;
 import com.stripe.param.SubscriptionListParams;
+import com.stripe.param.SubscriptionUpdateParams;
 import com.stripe.param.billing.MeterEventCreateParams;
 import com.stripe.param.billing.MeterEventSummaryListParams;
 import com.stripe.param.billing.MeterListParams;
@@ -101,6 +102,14 @@ class LiveStripeGateway implements StripeGateway {
             return Subscription.create(params, RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
         }
         return Subscription.create(params);
+    }
+
+    @Override
+    public Subscription updateSubscription(String subscriptionId, SubscriptionUpdateParams params, String idempotencyKey, StripeMode mode) throws StripeException {
+        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+            return Subscription.retrieve(subscriptionId).update(params, RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
+        }
+        return Subscription.retrieve(subscriptionId).update(params);
     }
 
     @Override

@@ -2,15 +2,22 @@ package dev.getelements.elements.stripe.event;
 
 import dev.getelements.elements.sdk.Event;
 import dev.getelements.elements.stripe.StripeEvents;
+import dev.getelements.elements.stripe.model.SubscriptionItemSummary;
 
-
+import java.util.Arrays;
 import java.util.List;
 
 public record StripeSubscriptionCreatedEvent(
         String subscriptionId,
         String customerId,
         String status,
-        String orgId) implements Event {
+        String orgId,
+        List<SubscriptionItemSummary> items) implements Event {
+
+    /** Compatibility constructor for consumers predating the items component (empty items). */
+    public StripeSubscriptionCreatedEvent(String subscriptionId, String customerId, String status, String orgId) {
+        this(subscriptionId, customerId, status, orgId, List.of());
+    }
 
     @Override
     public String getEventName() {
@@ -19,7 +26,8 @@ public record StripeSubscriptionCreatedEvent(
 
     @Override
     public List<Object> getEventArguments() {
-        return List.of(subscriptionId, customerId, status);
+        // Arrays.asList, not List.of — orgId is nullable, and List.of NPEs on null elements.
+        return Arrays.asList(subscriptionId, customerId, status, orgId, items);
     }
 
 }

@@ -30,6 +30,9 @@ import dev.getelements.elements.stripe.event.StripeSubscriptionTrialWillEndEvent
 import dev.getelements.elements.stripe.event.StripeSubscriptionUpdatedEvent;
 import dev.getelements.elements.stripe.model.StripeConfig;
 import dev.getelements.elements.stripe.model.StripeMode;
+import dev.getelements.elements.stripe.model.SubscriptionItemSummary;
+
+import java.util.List;
 import dev.getelements.elements.stripe.service.StripeConfigService;
 import dev.getelements.elements.stripe.service.StripeEventLogService;
 import dev.getelements.elements.stripe.service.StripeService;
@@ -278,7 +281,8 @@ public class StripeWebhookEndpoint {
                         sub.getId(),
                         sub.getCustomer(),
                         sub.getStatus(),
-                        meta != null ? meta.get(StripeService.METADATA_ORG_ID) : null
+                        meta != null ? meta.get(StripeService.METADATA_ORG_ID) : null,
+                        subscriptionItems(sub)
                 ));
             }
 
@@ -291,7 +295,8 @@ public class StripeWebhookEndpoint {
                         sub.getId(),
                         sub.getCustomer(),
                         sub.getStatus(),
-                        meta != null ? meta.get(StripeService.METADATA_ORG_ID) : null
+                        meta != null ? meta.get(StripeService.METADATA_ORG_ID) : null,
+                        subscriptionItems(sub)
                 ));
             }
 
@@ -354,6 +359,21 @@ public class StripeWebhookEndpoint {
 
             default -> { /* unhandled event type — raw event already published above */ }
         }
+    }
+
+    /**
+     * Maps the subscription's item lines to {@link SubscriptionItemSummary} values so typed-event
+     * consumers can see coverage changes (e.g. a newly metered product riding onto a plan
+     * subscription) without a follow-up read.
+     */
+    private static List<SubscriptionItemSummary> subscriptionItems(Subscription sub) {
+        return sub.getItems() != null && sub.getItems().getData() != null
+                ? sub.getItems().getData().stream()
+                        .map(item -> new SubscriptionItemSummary(
+                                item.getId(),
+                                item.getPrice() != null ? item.getPrice().getId() : null))
+                        .toList()
+                : List.of();
     }
 
 }

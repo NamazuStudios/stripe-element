@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 import java.util.List;
+import dev.getelements.elements.stripe.model.SubscriptionItemSummary;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -66,14 +67,22 @@ class StripeEventTest {
     @Test
     void subscriptionCreated_arguments() {
         final var event = new StripeSubscriptionCreatedEvent("sub_001", "cus_001", "active", "org_001");
-        assertEquals(Arrays.asList("sub_001", "cus_001", "active"), event.getEventArguments());
+        assertEquals(Arrays.asList("sub_001", "cus_001", "active", "org_001", List.of()), event.getEventArguments());
+    }
+
+    @Test
+    void subscriptionCreated_withItems() {
+        final var items = List.of(new SubscriptionItemSummary("si_001", "price_001"));
+        final var event = new StripeSubscriptionCreatedEvent("sub_001", "cus_001", "active", "org_001", items);
+        assertEquals(items, event.items());
+        assertEquals(Arrays.asList("sub_001", "cus_001", "active", "org_001", items), event.getEventArguments());
     }
 
     @Test
     void subscriptionCreated_orgIdAccessibleAsComponent() {
         final var event = new StripeSubscriptionCreatedEvent("sub_002", "cus_002", "active", null);
         assertNull(event.orgId());
-        assertEquals(Arrays.asList("sub_002", "cus_002", "active"), event.getEventArguments());
+        assertEquals(Arrays.asList("sub_002", "cus_002", "active", null, List.of()), event.getEventArguments());
     }
 
     @Test

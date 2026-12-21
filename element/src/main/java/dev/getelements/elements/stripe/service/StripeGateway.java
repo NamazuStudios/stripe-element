@@ -36,6 +36,7 @@ import com.stripe.param.PriceListParams;
 import com.stripe.param.ProductListParams;
 import com.stripe.param.SetupIntentCreateParams;
 import com.stripe.param.SubscriptionCreateParams;
+import com.stripe.param.SubscriptionUpdateParams;
 import com.stripe.param.SubscriptionListParams;
 import com.stripe.param.billing.MeterEventCreateParams;
 import com.stripe.param.billing.MeterEventSummaryListParams;
@@ -66,6 +67,8 @@ public interface StripeGateway {
     SubscriptionCollection listSubscriptions(SubscriptionListParams params, StripeMode mode) throws StripeException;
 
     Subscription createSubscription(SubscriptionCreateParams params, String idempotencyKey, StripeMode mode) throws StripeException;
+
+    Subscription updateSubscription(String subscriptionId, SubscriptionUpdateParams params, String idempotencyKey, StripeMode mode) throws StripeException;
 
     Subscription cancelSubscription(String subscriptionId, StripeMode mode) throws StripeException;
 

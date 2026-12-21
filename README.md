@@ -60,13 +60,14 @@ All endpoints are mounted under the configured RS root (default `/element/stripe
 | `PATCH` | `/stripe/customer/{customerId}` | Yes (session_secret) | Update a customer's email/name |
 | `POST` | `/stripe/customer/{customerId}/setup-intent` | Yes (session_secret) | Create a SetupIntent — client secret for Stripe.js card capture |
 | `GET` | `/stripe/customer/{customerId}/payment-methods` | Yes (session_secret) | List payment methods on file |
-| `POST` | `/stripe/customer/{customerId}/subscription` | Yes (session_secret) | Create a subscription (requires default payment method) |
+| `POST` | `/stripe/customer/{customerId}/subscription` | Yes (session_secret) | Create a subscription (single price or multi-item via `priceIds`; requires default payment method) |
 | `GET` | `/stripe/customer/{customerId}/invoices` | Yes (session_secret) | List invoices for a customer |
 | `GET` | `/stripe/customer/{customerId}/charges` | Yes (session_secret) | List charges for a customer |
 | `GET` | `/stripe/customer/{customerId}/upcoming-invoice` | Yes (session_secret) | Preview the customer's next invoice (pending metered usage) |
 | `GET` | `/stripe/customer/{customerId}/payment-intents` | Yes (session_secret) | List PaymentIntents for a customer |
 | `POST` | `/stripe/customer/{customerId}/portal-session` | Yes (session_secret) | Create a billing portal session |
-| `GET` | `/stripe/subscription/{subscriptionId}` | Yes (session_secret) | Get subscription status |
+| `GET` | `/stripe/subscription/{subscriptionId}` | Yes (session_secret) | Get subscription status (includes items) |
+| `PUT` | `/stripe/subscription/{subscriptionId}/items` | Yes (session_secret) | Reconcile a subscription's items to an exact price set (adds missing, deletes unlisted) |
 | `DELETE` | `/stripe/subscription/{subscriptionId}` | Yes (session_secret) | Cancel a subscription |
 | `POST` | `/stripe/payment-intent` | Yes (session_secret) | Create a Stripe PaymentIntent |
 | `POST` | `/stripe/checkout-session` | Yes (session_secret) | Create a Stripe-hosted Checkout Session |
