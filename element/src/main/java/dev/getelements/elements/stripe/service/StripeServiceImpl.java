@@ -393,7 +393,9 @@ public class StripeServiceImpl implements StripeService {
     /**
      * Ensures every requested price bills the same currency — Stripe rejects a subscription whose
      * items mix currencies, and a clear pre-flight error beats a failed create/update after partial
-     * work. Prices that cannot be resolved are skipped here and left to Stripe's own validation.
+     * work. An unknown price id surfaces here as Stripe's own retrieval error (a clear failure
+     * naming the id); a resolvable price with no currency is skipped and left to Stripe's own
+     * validation at apply time.
      */
     private void validateSharedCurrency(List<String> priceIds, StripeMode mode) throws StripeException {
         String currency = null;
@@ -1277,11 +1279,6 @@ public class StripeServiceImpl implements StripeService {
     }
 
     /**
-     * The subscription's next renewal boundary. Stripe API 2025-03-31.basil removed the
-     * subscription-level {@code current_period_end} (multiple items may bill on different cycles);
-     * the latest item period end is used as the subscription-wide "renews by" timestamp.
-     */
-    /**
      * Derives the legacy line "type" label ({@code subscription} / {@code invoiceitem}) from the
      * line's basil+ {@code parent} — Stripe API 2025-03-31.basil removed
      * {@code InvoiceLineItem.type}.
@@ -1293,6 +1290,11 @@ public class StripeServiceImpl implements StripeService {
         return "subscription";
     }
 
+    /**
+     * The subscription's next renewal boundary. Stripe API 2025-03-31.basil removed the
+     * subscription-level {@code current_period_end} (multiple items may bill on different cycles);
+     * the latest item period end is used as the subscription-wide "renews by" timestamp.
+     */
     private static Instant subscriptionPeriodEnd(com.stripe.model.Subscription sub) {
         if (sub.getItems() == null || sub.getItems().getData() == null) {
             return null;
