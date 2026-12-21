@@ -4,10 +4,12 @@ import dev.getelements.elements.sdk.ElementSupplier;
 import dev.getelements.elements.stripe.model.ChargeSummary;
 import dev.getelements.elements.stripe.model.CreateCheckoutSessionRequest;
 import dev.getelements.elements.stripe.model.CreateCheckoutSessionResponse;
+import dev.getelements.elements.stripe.model.CreateCustomerRequest;
 import dev.getelements.elements.stripe.model.CreateCustomerResponse;
 import dev.getelements.elements.stripe.model.CreatePaymentIntentRequest;
 import dev.getelements.elements.stripe.model.CreatePaymentIntentResponse;
 import dev.getelements.elements.stripe.model.CreatePortalSessionResponse;
+import dev.getelements.elements.stripe.model.CreateSetupIntentResponse;
 import dev.getelements.elements.stripe.model.CreateSubscriptionRequest;
 import dev.getelements.elements.stripe.model.CustomerListResponse;
 import dev.getelements.elements.stripe.model.CustomerSummary;
@@ -87,6 +89,26 @@ public class StripePaymentEndpoint {
         return mode != null
                 ? stripeService.createPaymentIntent(request, mode)
                 : stripeService.createPaymentIntent(request);
+    }
+
+    @POST
+    @Path("/customer")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(
+            summary = "Create a Stripe customer",
+            description = "Creates a Stripe Customer and stores the platform org ID in its metadata " +
+                    "under the standard org key, so find-or-create lookups via GET /customers/search " +
+                    "and webhook reverse-lookups resolve back to the org.",
+            security = {@SecurityRequirement(name = SESSION_SECRET)}
+    )
+    public CreateCustomerResponse createCustomer(
+            CreateCustomerRequest request,
+            @Parameter(description = "sandbox or production") @HeaderParam(MODE_HEADER) String modeHeader) {
+        final var mode = parseMode(modeHeader);
+        return mode != null
+                ? stripeService.createCustomer(request.email(), request.name(), request.orgId(), mode)
+                : stripeService.createCustomer(request.email(), request.name(), request.orgId());
     }
 
     @PATCH
@@ -379,6 +401,25 @@ public class StripePaymentEndpoint {
         return mode != null
                 ? stripeService.listPaymentIntents(customerId, limit, startingAfter, mode)
                 : stripeService.listPaymentIntents(customerId, limit, startingAfter);
+    }
+
+    @POST
+    @Path("/customer/{customerId}/setup-intent")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(
+            summary = "Create a SetupIntent (add a payment method)",
+            description = "Creates a Stripe SetupIntent for the customer and returns the client secret for " +
+                    "front-end confirmation via Stripe.js (stripe.confirmCardSetup). Use this to put a " +
+                    "payment method on file before creating a subscription or running deferred payments.",
+            security = {@SecurityRequirement(name = SESSION_SECRET)}
+    )
+    public CreateSetupIntentResponse createSetupIntent(
+            @PathParam("customerId") String customerId,
+            @Parameter(description = "sandbox or production") @HeaderParam(MODE_HEADER) String modeHeader) {
+        final var mode = parseMode(modeHeader);
+        return mode != null
+                ? stripeService.createSetupIntent(customerId, mode)
+                : stripeService.createSetupIntent(customerId);
     }
 
     @GET

@@ -56,8 +56,29 @@ All endpoints are mounted under the configured RS root (default `/element/stripe
 | Method | Path | Auth required | Description |
 |---|---|---|---|
 | `POST` | `/stripe/webhook` | No | Stripe webhook receiver (signature-verified) |
-| `POST` | `/stripe/payment-intent` | Yes (session_secret) | Create a Stripe PaymentIntent |
+| `POST` | `/stripe/customer` | Yes (session_secret) | Create a Stripe customer (org ID stored in metadata) |
+| `PATCH` | `/stripe/customer/{customerId}` | Yes (session_secret) | Update a customer's email/name |
+| `POST` | `/stripe/customer/{customerId}/setup-intent` | Yes (session_secret) | Create a SetupIntent — client secret for Stripe.js card capture |
+| `GET` | `/stripe/customer/{customerId}/payment-methods` | Yes (session_secret) | List payment methods on file |
+| `POST` | `/stripe/customer/{customerId}/subscription` | Yes (session_secret) | Create a subscription (requires default payment method) |
+| `GET` | `/stripe/customer/{customerId}/invoices` | Yes (session_secret) | List invoices for a customer |
+| `GET` | `/stripe/customer/{customerId}/charges` | Yes (session_secret) | List charges for a customer |
+| `GET` | `/stripe/customer/{customerId}/upcoming-invoice` | Yes (session_secret) | Preview the customer's next invoice (pending metered usage) |
+| `GET` | `/stripe/customer/{customerId}/payment-intents` | Yes (session_secret) | List PaymentIntents for a customer |
+| `POST` | `/stripe/customer/{customerId}/portal-session` | Yes (session_secret) | Create a billing portal session |
 | `GET` | `/stripe/subscription/{subscriptionId}` | Yes (session_secret) | Get subscription status |
+| `DELETE` | `/stripe/subscription/{subscriptionId}` | Yes (session_secret) | Cancel a subscription |
+| `POST` | `/stripe/payment-intent` | Yes (session_secret) | Create a Stripe PaymentIntent |
+| `POST` | `/stripe/checkout-session` | Yes (session_secret) | Create a Stripe-hosted Checkout Session |
+| `POST` | `/stripe/meter-event` | Yes (session_secret) | Record a billing meter event (usage) |
+| `GET` | `/stripe/meters` | Yes (session_secret) | List billing meters (and attached prices) |
+| `GET` | `/stripe/meters/usage` | Yes (session_secret) | Aggregated meter usage for a customer over a time range |
+| `GET` | `/stripe/products` | Yes (session_secret) | List Stripe products |
+| `GET` | `/stripe/prices` / `/stripe/prices/{priceId}` | Yes (session_secret) | List/retrieve prices |
+| `GET` | `/stripe/customers` | Yes (session_secret) | List Stripe customers |
+| `GET` | `/stripe/customers/search` | Yes (session_secret) | Find a customer by metadata (e.g. `key=orgId`) |
+| `GET` | `/stripe/customers/usage` | Yes (session_secret) | Usage totals per customer over a trailing window |
+| `GET` | `/stripe/postings` | Yes (session_secret) | Meter-event posting ledger (posted/skipped/failed) |
 
 OpenAPI spec is available at `http://localhost:8080/api/rest/openapi.json` when running locally.
 
