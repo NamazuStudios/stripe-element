@@ -97,6 +97,9 @@ import static dev.getelements.elements.stripe.StripeApplication.OPENAPI_TAG;
         description = "Published for every verified Stripe webhook, regardless of type.")
 public class StripeWebhookEndpoint {
 
+    private static final org.slf4j.Logger logger =
+            org.slf4j.LoggerFactory.getLogger(StripeWebhookEndpoint.class);
+
     private final ElementRegistry elementRegistry;
     private final StripeConfigService configService;
     private final StripeService stripeService;
@@ -341,6 +344,23 @@ public class StripeWebhookEndpoint {
             case StripeEvents.SETUP_INTENT_SUCCEEDED -> {
 
                 final var si = (SetupIntent) event.getDataObjectDeserializer().deserializeUnsafe();
+
+                // A confirmed SetupIntent attaches its payment method to the customer, but
+                // attaching alone leaves invoice_settings.default_payment_method unset — which
+                // createSubscription requires. The billing portal sets it automatically; this
+                // covers the SetupIntent card-entry flow so both paths leave the customer
+                // subscription-ready. Best-effort: a failure here is logged and never fails the
+                // webhook dispatch (the readiness flip downstream is unaffected).
+                if (si.getPaymentMethod() != null && si.getCustomer() != null) {
+                    try {
+                        stripeService.setDefaultPaymentMethod(si.getCustomer(), si.getPaymentMethod());
+                    } catch (RuntimeException e) {
+                        logger.error("Failed to set the default payment method for customer {} "
+                                + "from setup_intent {} — subscriptions for this customer will fail "
+                                + "until a default payment method is set",
+                                si.getCustomer(), si.getId(), e);
+                    }
+                }
 
                 elementRegistry.publish(new StripeSetupIntentSucceededEvent(si.getId(), si.getCustomer()));
             }

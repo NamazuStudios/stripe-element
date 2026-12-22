@@ -490,6 +490,23 @@ public interface StripeService {
     void updateCustomer(String customerId, String email, String name, StripeMode mode);
 
     /**
+     * Sets the customer's default payment method
+     * ({@code invoice_settings.default_payment_method}). Required before
+     * {@link #createSubscription} can bill the customer: attaching a payment method via a
+     * confirmed SetupIntent alone does <strong>not</strong> set it (the billing portal sets it
+     * automatically; this call covers the SetupIntent card-entry flow).
+     *
+     * @param customerId     Stripe customer ID
+     * @param paymentMethodId the payment method ID ({@code pm_...}) to make the default
+     */
+    default void setDefaultPaymentMethod(String customerId, String paymentMethodId) {
+        setDefaultPaymentMethod(customerId, paymentMethodId, defaultMode());
+    }
+
+    /** Mode-aware variant of {@link #setDefaultPaymentMethod(String, String)}. */
+    void setDefaultPaymentMethod(String customerId, String paymentMethodId, StripeMode mode);
+
+    /**
      * Immediately cancels a Stripe subscription and returns its final status.
      * The customer loses access at the moment of cancellation. For end-of-period cancellation,
      * use the Customer Portal instead.

@@ -174,6 +174,21 @@ public class StripeServiceImpl implements StripeService {
     }
 
     @Override
+    public void setDefaultPaymentMethod(String customerId, String paymentMethodId, StripeMode mode) {
+
+        try {
+
+            final var builder = CustomerUpdateParams.builder()
+                    .setInvoiceSettings(CustomerUpdateParams.InvoiceSettings.builder()
+                            .setDefaultPaymentMethod(paymentMethodId).build());
+            gateway.updateCustomer(customerId, builder.build(), mode);
+
+        } catch (StripeException e) {
+            throw stripeError(e);
+        }
+    }
+
+    @Override
     public CreateSetupIntentResponse createSetupIntent(String customerId, StripeMode mode) {
 
         try {
