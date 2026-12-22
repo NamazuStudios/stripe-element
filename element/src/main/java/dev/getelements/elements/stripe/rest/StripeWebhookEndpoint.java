@@ -11,6 +11,8 @@ import com.stripe.model.Subscription;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.Webhook;
 import dev.getelements.elements.sdk.Element;
+import dev.getelements.elements.sdk.ElementRegistry;
+import dev.getelements.elements.sdk.ElementRegistrySupplier;
 import dev.getelements.elements.sdk.ElementSupplier;
 import dev.getelements.elements.sdk.annotation.ElementEventProducer;
 import dev.getelements.elements.stripe.StripeApplication;
@@ -95,7 +97,7 @@ import static dev.getelements.elements.stripe.StripeApplication.OPENAPI_TAG;
         description = "Published for every verified Stripe webhook, regardless of type.")
 public class StripeWebhookEndpoint {
 
-    private final Element element;
+    private final ElementRegistry elementRegistry;
     private final StripeConfigService configService;
     private final StripeService stripeService;
     private final StripeEventLogService eventLogService;
@@ -103,7 +105,7 @@ public class StripeWebhookEndpoint {
     /** Used by the JAX-RS container at runtime. */
     public StripeWebhookEndpoint() {
         final var el = ElementSupplier.getElementLocal(StripeWebhookEndpoint.class).get();
-        this.element = el;
+        this.elementRegistry = ElementRegistrySupplier.getElementLocal(StripeWebhookEndpoint.class).get();
         final var locator = el.getServiceLocator();
         this.configService = locator.getInstance(StripeConfigService.class);
         this.stripeService = locator.getInstance(StripeService.class);
@@ -113,8 +115,8 @@ public class StripeWebhookEndpoint {
     /**
      * Package-private — used by unit tests to supply dependencies without the service locator.
      */
-    public StripeWebhookEndpoint(Element element, String webhookSecret, StripeService stripeService, StripeEventLogService eventLogService) {
-        this.element = element;
+    public StripeWebhookEndpoint(ElementRegistry elementRegistry, String webhookSecret, StripeService stripeService, StripeEventLogService eventLogService) {
+        this.elementRegistry = elementRegistry;
         this.configService = new StripeConfigService() {
             @Override public StripeConfig getConfig() { return new StripeConfig("", webhookSecret); }
             @Override public StripeConfig getConfig(StripeMode mode) { return getConfig(); }
@@ -189,7 +191,7 @@ public class StripeWebhookEndpoint {
         }
 
         // Always publish the raw event and log it, regardless of type.
-        element.publish(new StripeRawEvent(event.getType(), event.getId(), payload));
+        elementRegistry.publish(new StripeRawEvent(event.getType(), event.getId(), payload));
         eventLogService.logEvent(event.getId(), event.getType());
 
         try {
@@ -211,7 +213,7 @@ public class StripeWebhookEndpoint {
 
                 final var pi = (PaymentIntent) event.getDataObjectDeserializer().deserializeUnsafe();
 
-                element.publish(new StripePaymentSucceededEvent(
+                elementRegistry.publish(new StripePaymentSucceededEvent(
                         pi.getId(),
                         pi.getAmount(),
                         pi.getCurrency(),
@@ -231,14 +233,14 @@ public class StripeWebhookEndpoint {
                         ? pi.getLastPaymentError().getMessage()
                         : "Unknown failure";
 
-                element.publish(new StripePaymentFailedEvent(pi.getId(), failureMessage, pi.getCustomer()));
+                elementRegistry.publish(new StripePaymentFailedEvent(pi.getId(), failureMessage, pi.getCustomer()));
             }
 
             case StripeEvents.PAYMENT_CANCELED -> {
 
                 final var pi = (PaymentIntent) event.getDataObjectDeserializer().deserializeUnsafe();
 
-                element.publish(new StripePaymentCanceledEvent(pi.getId(), pi.getCustomer()));
+                elementRegistry.publish(new StripePaymentCanceledEvent(pi.getId(), pi.getCustomer()));
             }
 
             case StripeEvents.INVOICE_PAYMENT_SUCCEEDED -> {
@@ -251,7 +253,7 @@ public class StripeWebhookEndpoint {
                         ? StripeInvoiceCompat.paymentIntentId(invoice)
                         : resolveInvoicePaymentIntentQuietly(invoice.getId());
 
-                element.publish(new StripeInvoicePaymentSucceededEvent(
+                elementRegistry.publish(new StripeInvoicePaymentSucceededEvent(
                         invoice.getId(),
                         paymentIntentId,
                         invoice.getAmountPaid(),
@@ -271,7 +273,7 @@ public class StripeWebhookEndpoint {
                         ? invoice.getLastFinalizationError().getMessage()
                         : "Payment failed";
 
-                element.publish(new StripeInvoicePaymentFailedEvent(
+                elementRegistry.publish(new StripeInvoicePaymentFailedEvent(
                         invoice.getId(),
                         StripeInvoiceCompat.subscriptionId(invoice),
                         invoice.getCustomer(),
@@ -284,7 +286,7 @@ public class StripeWebhookEndpoint {
                 final var sub = (Subscription) event.getDataObjectDeserializer().deserializeUnsafe();
 
                 final var meta = sub.getMetadata();
-                element.publish(new StripeSubscriptionCreatedEvent(
+                elementRegistry.publish(new StripeSubscriptionCreatedEvent(
                         sub.getId(),
                         sub.getCustomer(),
                         sub.getStatus(),
@@ -298,7 +300,7 @@ public class StripeWebhookEndpoint {
                 final var sub = (Subscription) event.getDataObjectDeserializer().deserializeUnsafe();
 
                 final var meta = sub.getMetadata();
-                element.publish(new StripeSubscriptionUpdatedEvent(
+                elementRegistry.publish(new StripeSubscriptionUpdatedEvent(
                         sub.getId(),
                         sub.getCustomer(),
                         sub.getStatus(),
@@ -312,7 +314,7 @@ public class StripeWebhookEndpoint {
                 final var sub = (Subscription) event.getDataObjectDeserializer().deserializeUnsafe();
 
                 final var meta = sub.getMetadata();
-                element.publish(new StripeSubscriptionCancelledEvent(
+                elementRegistry.publish(new StripeSubscriptionCancelledEvent(
                         sub.getId(),
                         sub.getCustomer(),
                         meta != null ? meta.get(StripeService.METADATA_ORG_ID) : null
@@ -328,7 +330,7 @@ public class StripeWebhookEndpoint {
                         ? Instant.ofEpochSecond(sub.getTrialEnd()).toString()
                         : null;
 
-                element.publish(new StripeSubscriptionTrialWillEndEvent(
+                elementRegistry.publish(new StripeSubscriptionTrialWillEndEvent(
                         sub.getId(),
                         sub.getCustomer(),
                         trialEnd,
@@ -340,21 +342,21 @@ public class StripeWebhookEndpoint {
 
                 final var si = (SetupIntent) event.getDataObjectDeserializer().deserializeUnsafe();
 
-                element.publish(new StripeSetupIntentSucceededEvent(si.getId(), si.getCustomer()));
+                elementRegistry.publish(new StripeSetupIntentSucceededEvent(si.getId(), si.getCustomer()));
             }
 
             case StripeEvents.PAYMENT_METHOD_ATTACHED -> {
 
                 final var pm = (PaymentMethod) event.getDataObjectDeserializer().deserializeUnsafe();
 
-                element.publish(new StripePaymentMethodAttachedEvent(pm.getId(), pm.getCustomer()));
+                elementRegistry.publish(new StripePaymentMethodAttachedEvent(pm.getId(), pm.getCustomer()));
             }
 
             case StripeEvents.CHECKOUT_SESSION_COMPLETED -> {
 
                 final var session = (Session) event.getDataObjectDeserializer().deserializeUnsafe();
 
-                element.publish(new StripeCheckoutSessionCompletedEvent(
+                elementRegistry.publish(new StripeCheckoutSessionCompletedEvent(
                         session.getId(),
                         session.getCustomer(),
                         session.getPaymentIntent(),
