@@ -3,6 +3,7 @@ package dev.getelements.elements.stripe.rest;
 import dev.getelements.elements.sdk.Event;
 import dev.getelements.elements.sdk.ElementRegistry;
 import dev.getelements.elements.stripe.event.StripeSetupIntentSucceededEvent;
+import dev.getelements.elements.stripe.model.StripeMode;
 import dev.getelements.elements.stripe.service.StripeEventLogService;
 import dev.getelements.elements.stripe.service.StripeService;
 import org.junit.jupiter.api.BeforeEach;
@@ -67,8 +68,10 @@ class StripeSetupIntentDefaultPaymentMethodTest {
         assertEquals(200, response.getStatus());
         // The confirm carries the payment method id — the element sets it as the customer's
         // default so createSubscription can bill them (the billing-portal parity fix).
+        // The route's resolved mode rides the dispatch — the test endpoint's config resolves
+        // PRODUCTION, so the mode-aware call carries it.
         verify(stripeService, atLeastOnce())
-                .setDefaultPaymentMethod("cus_001", "pm_001");
+                .setDefaultPaymentMethod("cus_001", "pm_001", StripeMode.PRODUCTION);
 
         // and the typed event still flows to consumers
         final var captor = org.mockito.ArgumentCaptor.forClass(Event.class);
