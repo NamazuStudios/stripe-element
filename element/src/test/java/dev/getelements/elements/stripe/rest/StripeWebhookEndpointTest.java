@@ -1,6 +1,6 @@
 package dev.getelements.elements.stripe.rest;
 
-import dev.getelements.elements.sdk.Element;
+import dev.getelements.elements.sdk.ElementRegistry;
 import dev.getelements.elements.sdk.Event;
 import dev.getelements.elements.stripe.event.StripeInvoicePaymentFailedEvent;
 import dev.getelements.elements.stripe.event.StripeInvoicePaymentSucceededEvent;
@@ -38,7 +38,7 @@ class StripeWebhookEndpointTest {
     private static final String TEST_SECRET = "whsec_unit_test_secret_only";
 
     @Mock
-    private Element element;
+    private ElementRegistry elementRegistry;
 
     @Mock
     private StripeService stripeService;
@@ -50,7 +50,7 @@ class StripeWebhookEndpointTest {
 
     @BeforeEach
     void setUp() {
-        endpoint = new StripeWebhookEndpoint(element, TEST_SECRET, stripeService, eventLogService);
+        endpoint = new StripeWebhookEndpoint(elementRegistry, TEST_SECRET, stripeService, eventLogService);
     }
 
     // --- signature verification ---
@@ -61,7 +61,7 @@ class StripeWebhookEndpointTest {
         final var response = endpoint.receiveWebhook("{}", "t=0,v1=badsig");
 
         assertEquals(400, response.getStatus());
-        verifyNoMoreInteractions(element);
+        verifyNoMoreInteractions(elementRegistry);
     }
 
     // --- mode-scoped path ---
@@ -89,7 +89,7 @@ class StripeWebhookEndpointTest {
         final var response = endpoint.receiveWebhook("{}", "t=0,v1=badsig", "not-a-mode");
 
         assertEquals(400, response.getStatus());
-        verifyNoMoreInteractions(element);
+        verifyNoMoreInteractions(elementRegistry);
     }
 
     // --- raw event: always published ---
@@ -508,7 +508,7 @@ class StripeWebhookEndpointTest {
 
     private List<Event> captureAllPublished() {
         final var captor = ArgumentCaptor.forClass(Event.class);
-        verify(element, atLeast(1)).publish(captor.capture());
+        verify(elementRegistry, atLeast(1)).publish(captor.capture());
         return captor.getAllValues();
     }
 

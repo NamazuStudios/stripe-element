@@ -1,6 +1,6 @@
 package dev.getelements.elements.stripe;
 
-import dev.getelements.elements.sdk.Element;
+import dev.getelements.elements.sdk.ElementRegistry;
 import dev.getelements.elements.sdk.Event;
 import dev.getelements.elements.stripe.event.StripeSubscriptionCancelledEvent;
 import dev.getelements.elements.stripe.event.StripeSubscriptionCreatedEvent;
@@ -41,17 +41,17 @@ public class StripeWebhookEventDispatchIT {
         return "t=" + timestamp + ",v1=" + hex;
     }
 
-    private static Response post(Element element, String payload) throws Exception {
+    private static Response post(ElementRegistry elementRegistry, String payload) throws Exception {
         final var timestamp = System.currentTimeMillis() / 1000L;
         final var sig = buildSignatureHeader(payload, timestamp);
-        return new StripeWebhookEndpoint(element, TEST_SECRET, mock(StripeService.class), mock(StripeEventLogService.class))
+        return new StripeWebhookEndpoint(elementRegistry, TEST_SECRET, mock(StripeService.class), mock(StripeEventLogService.class))
                 .receiveWebhook(payload, sig);
     }
 
-    private static Event capturePublished(Element element) {
+    private static Event capturePublished(ElementRegistry elementRegistry) {
         final var captor = ArgumentCaptor.forClass(Event.class);
         // publish() is called twice: once for the raw event, once for the typed subscription event.
-        verify(element, atLeastOnce()).publish(captor.capture());
+        verify(elementRegistry, atLeastOnce()).publish(captor.capture());
         final var values = captor.getAllValues();
         return values.get(values.size() - 1);
     }
@@ -60,13 +60,13 @@ public class StripeWebhookEventDispatchIT {
 
     @Test
     void subscriptionCreated_withOrgId_propagatesOrgId() throws Exception {
-        final var element = mock(Element.class);
+        final var elementRegistry = mock(ElementRegistry.class);
         final var payload = subscriptionPayload("customer.subscription.created", "org_123");
 
-        final var response = post(element, payload);
+        final var response = post(elementRegistry, payload);
 
         assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
-        final var event = (StripeSubscriptionCreatedEvent) capturePublished(element);
+        final var event = (StripeSubscriptionCreatedEvent) capturePublished(elementRegistry);
         assertEquals("sub_it_001", event.subscriptionId());
         assertEquals("cus_it_001", event.customerId());
         assertEquals("active", event.status());
@@ -75,13 +75,13 @@ public class StripeWebhookEventDispatchIT {
 
     @Test
     void subscriptionCreated_withoutOrgId_orgIdIsNull() throws Exception {
-        final var element = mock(Element.class);
+        final var elementRegistry = mock(ElementRegistry.class);
         final var payload = subscriptionPayload("customer.subscription.created", null);
 
-        final var response = post(element, payload);
+        final var response = post(elementRegistry, payload);
 
         assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
-        final var event = (StripeSubscriptionCreatedEvent) capturePublished(element);
+        final var event = (StripeSubscriptionCreatedEvent) capturePublished(elementRegistry);
         assertNull(event.orgId());
     }
 
@@ -89,13 +89,13 @@ public class StripeWebhookEventDispatchIT {
 
     @Test
     void subscriptionUpdated_withOrgId_propagatesOrgId() throws Exception {
-        final var element = mock(Element.class);
+        final var elementRegistry = mock(ElementRegistry.class);
         final var payload = subscriptionPayload("customer.subscription.updated", "org_456");
 
-        final var response = post(element, payload);
+        final var response = post(elementRegistry, payload);
 
         assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
-        final var event = (StripeSubscriptionUpdatedEvent) capturePublished(element);
+        final var event = (StripeSubscriptionUpdatedEvent) capturePublished(elementRegistry);
         assertEquals("org_456", event.orgId());
     }
 
@@ -103,13 +103,13 @@ public class StripeWebhookEventDispatchIT {
 
     @Test
     void subscriptionCancelled_withOrgId_propagatesOrgId() throws Exception {
-        final var element = mock(Element.class);
+        final var elementRegistry = mock(ElementRegistry.class);
         final var payload = subscriptionPayload("customer.subscription.deleted", "org_789");
 
-        final var response = post(element, payload);
+        final var response = post(elementRegistry, payload);
 
         assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
-        final var event = (StripeSubscriptionCancelledEvent) capturePublished(element);
+        final var event = (StripeSubscriptionCancelledEvent) capturePublished(elementRegistry);
         assertEquals("org_789", event.orgId());
     }
 
@@ -117,13 +117,13 @@ public class StripeWebhookEventDispatchIT {
 
     @Test
     void subscriptionTrialWillEnd_withOrgId_propagatesOrgId() throws Exception {
-        final var element = mock(Element.class);
+        final var elementRegistry = mock(ElementRegistry.class);
         final var payload = subscriptionTrialPayload("org_trial");
 
-        final var response = post(element, payload);
+        final var response = post(elementRegistry, payload);
 
         assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
-        final var event = (StripeSubscriptionTrialWillEndEvent) capturePublished(element);
+        final var event = (StripeSubscriptionTrialWillEndEvent) capturePublished(elementRegistry);
         assertEquals("org_trial", event.orgId());
     }
 
