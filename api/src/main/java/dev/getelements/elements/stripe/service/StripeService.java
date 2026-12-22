@@ -142,6 +142,28 @@ public interface StripeService {
     SubscriptionStatusResponse createSubscription(String customerId, CreateSubscriptionRequest request, StripeMode mode);
 
     /**
+     * Replaces the subscription's items so they bill exactly {@code priceIds}: items already on a
+     * listed price are kept, missing prices are added as new items, and items on unlisted prices
+     * are deleted. Use for reconciling a live subscription against a desired price catalog — e.g.
+     * adding a newly metered product to an existing plan subscription — without cancel-and-recreate
+     * (which would lose period continuity). Idempotent when the items already match the list.
+     *
+     * <p>Hard invariant for callers: a metered price must exist on <strong>at most one live
+     * subscription per customer</strong> — a duplicate subscription carrying the same metered price
+     * double-bills every meter event posted against that meter.</p>
+     *
+     * @param subscriptionId Stripe subscription ID ({@code sub_...})
+     * @param priceIds       the desired price set ({@code price_...}); must be non-empty
+     * @param idempotencyKey optional caller-supplied idempotency key for the update call
+     */
+    default SubscriptionStatusResponse updateSubscriptionItems(String subscriptionId, List<String> priceIds, String idempotencyKey) {
+        return updateSubscriptionItems(subscriptionId, priceIds, idempotencyKey, defaultMode());
+    }
+
+    /** Mode-aware variant of {@link #updateSubscriptionItems(String, List, String)}. */
+    SubscriptionStatusResponse updateSubscriptionItems(String subscriptionId, List<String> priceIds, String idempotencyKey, StripeMode mode);
+
+    /**
      * Retrieves the current status of a single Stripe subscription.
      *
      * @param subscriptionId Stripe subscription ID ({@code sub_...})
@@ -556,5 +578,22 @@ public interface StripeService {
      * @param userId        platform user ID to attach the receipt to
      */
     void recordPaymentReceipt(String transactionId, long amount, String currency, String userId);
+
+    /**
+     * Resolves the PaymentIntent id a paid invoice was settled with, by retrieving the invoice with
+     * its payments expanded. Stripe API 2025-03-31.basil removed the invoice-level
+     * {@code payment_intent} field — the mapping now lives in the invoice's {@code payments}
+     * collection, which is not guaranteed to be present in webhook payloads.
+     *
+     * @param invoiceId Stripe invoice ID ({@code in_...})
+     * @return the most recent payment-intent-type payment's id, or {@code null} when the invoice
+     *         has no payment-intent payment (e.g. paid out of band)
+     */
+    default String resolveInvoicePaymentIntent(String invoiceId) {
+        return resolveInvoicePaymentIntent(invoiceId, defaultMode());
+    }
+
+    /** Mode-aware variant of {@link #resolveInvoicePaymentIntent(String)}. */
+    String resolveInvoicePaymentIntent(String invoiceId, StripeMode mode);
 
 }

@@ -14,7 +14,9 @@ import dev.getelements.elements.stripe.model.PriceSummary;
 import dev.getelements.elements.stripe.model.ProductSummary;
 import dev.getelements.elements.stripe.model.RecordMeterEventRequest;
 import dev.getelements.elements.stripe.model.SubscriptionListResponse;
+import dev.getelements.elements.stripe.model.SubscriptionItemSummary;
 import dev.getelements.elements.stripe.model.SubscriptionStatusResponse;
+import dev.getelements.elements.stripe.model.UpdateSubscriptionItemsRequest;
 import dev.getelements.elements.stripe.model.StripeMode;
 import dev.getelements.elements.stripe.model.UpdateCustomerRequest;
 import dev.getelements.elements.stripe.service.StripeService;
@@ -173,6 +175,25 @@ class StripePaymentEndpointTest {
 
         assertSame(expected, endpoint.createSubscription("cus_test", request, null));
         verify(stripeService).createSubscription("cus_test", request);
+    }
+
+    @Test
+    void updateSubscriptionItems_delegatesToServiceAndReturnsResult() {
+        final var expected = new SubscriptionStatusResponse("sub_test", "active", "2030-01-01T00:00:00Z",
+                List.of(new SubscriptionItemSummary("si_1", "price_1")));
+        when(stripeService.updateSubscriptionItems("sub_test", List.of("price_1"), null)).thenReturn(expected);
+
+        assertSame(expected, endpoint.updateSubscriptionItems("sub_test", new UpdateSubscriptionItemsRequest(List.of("price_1")), null));
+        verify(stripeService).updateSubscriptionItems("sub_test", List.of("price_1"), null);
+    }
+
+    @Test
+    void updateSubscriptionItems_withModeHeader_delegatesInMode() {
+        final var expected = new SubscriptionStatusResponse("sub_test", "active", "2030-01-01T00:00:00Z", List.of());
+        when(stripeService.updateSubscriptionItems("sub_test", List.of("price_1"), null, StripeMode.SANDBOX)).thenReturn(expected);
+
+        assertSame(expected, endpoint.updateSubscriptionItems("sub_test", new UpdateSubscriptionItemsRequest(List.of("price_1")), "sandbox"));
+        verify(stripeService).updateSubscriptionItems("sub_test", List.of("price_1"), null, StripeMode.SANDBOX);
     }
 
     @Test

@@ -30,7 +30,8 @@ import com.stripe.param.ChargeListParams;
 import com.stripe.param.CustomerCreateParams;
 import com.stripe.param.CustomerListParams;
 import com.stripe.param.CustomerListPaymentMethodsParams;
-import com.stripe.param.InvoiceUpcomingParams;
+import com.stripe.param.InvoiceCreatePreviewParams;
+import com.stripe.param.InvoiceRetrieveParams;
 import com.stripe.param.PaymentIntentListParams;
 import com.stripe.param.CustomerSearchParams;
 import com.stripe.param.CustomerUpdateParams;
@@ -43,6 +44,7 @@ import com.stripe.param.SetupIntentCreateParams;
 import com.stripe.param.SubscriptionCancelParams;
 import com.stripe.param.SubscriptionCreateParams;
 import com.stripe.param.SubscriptionListParams;
+import com.stripe.param.SubscriptionUpdateParams;
 import com.stripe.param.billing.MeterEventCreateParams;
 import com.stripe.param.billing.MeterEventSummaryListParams;
 import com.stripe.param.billing.MeterListParams;
@@ -101,6 +103,14 @@ class LiveStripeGateway implements StripeGateway {
             return Subscription.create(params, RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
         }
         return Subscription.create(params);
+    }
+
+    @Override
+    public Subscription updateSubscription(String subscriptionId, SubscriptionUpdateParams params, String idempotencyKey, StripeMode mode) throws StripeException {
+        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+            return Subscription.retrieve(subscriptionId).update(params, RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
+        }
+        return Subscription.retrieve(subscriptionId).update(params);
     }
 
     @Override
@@ -163,8 +173,13 @@ class LiveStripeGateway implements StripeGateway {
     }
 
     @Override
-    public Invoice retrieveUpcomingInvoice(InvoiceUpcomingParams params, StripeMode mode) throws StripeException {
-        return Invoice.upcoming(params);
+    public Invoice previewInvoice(InvoiceCreatePreviewParams params, StripeMode mode) throws StripeException {
+        return Invoice.createPreview(params);
+    }
+
+    @Override
+    public Invoice retrieveInvoice(String invoiceId, InvoiceRetrieveParams params, StripeMode mode) throws StripeException {
+        return Invoice.retrieve(invoiceId, params, (com.stripe.net.RequestOptions) null);
     }
 
     @Override

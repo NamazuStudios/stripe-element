@@ -28,14 +28,16 @@ import com.stripe.param.CustomerListParams;
 import com.stripe.param.CustomerListPaymentMethodsParams;
 import com.stripe.param.CustomerSearchParams;
 import com.stripe.param.CustomerUpdateParams;
+import com.stripe.param.InvoiceCreatePreviewParams;
 import com.stripe.param.InvoiceListParams;
-import com.stripe.param.InvoiceUpcomingParams;
+import com.stripe.param.InvoiceRetrieveParams;
 import com.stripe.param.PaymentIntentListParams;
 import com.stripe.param.PaymentIntentCreateParams;
 import com.stripe.param.PriceListParams;
 import com.stripe.param.ProductListParams;
 import com.stripe.param.SetupIntentCreateParams;
 import com.stripe.param.SubscriptionCreateParams;
+import com.stripe.param.SubscriptionUpdateParams;
 import com.stripe.param.SubscriptionListParams;
 import com.stripe.param.billing.MeterEventCreateParams;
 import com.stripe.param.billing.MeterEventSummaryListParams;
@@ -67,6 +69,8 @@ public interface StripeGateway {
 
     Subscription createSubscription(SubscriptionCreateParams params, String idempotencyKey, StripeMode mode) throws StripeException;
 
+    Subscription updateSubscription(String subscriptionId, SubscriptionUpdateParams params, String idempotencyKey, StripeMode mode) throws StripeException;
+
     Subscription cancelSubscription(String subscriptionId, StripeMode mode) throws StripeException;
 
     Session createBillingPortalSession(SessionCreateParams params, StripeMode mode) throws StripeException;
@@ -91,7 +95,9 @@ public interface StripeGateway {
 
     ChargeCollection listCharges(ChargeListParams params, StripeMode mode) throws StripeException;
 
-    Invoice retrieveUpcomingInvoice(InvoiceUpcomingParams params, StripeMode mode) throws StripeException;
+    Invoice previewInvoice(InvoiceCreatePreviewParams params, StripeMode mode) throws StripeException;
+
+    Invoice retrieveInvoice(String invoiceId, InvoiceRetrieveParams params, StripeMode mode) throws StripeException;
 
     PaymentIntentCollection listPaymentIntents(PaymentIntentListParams params, StripeMode mode) throws StripeException;
 

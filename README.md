@@ -28,6 +28,13 @@ mvn -pl debug exec:java
 
 ## Configuration
 
+> **SDK / API version note:** the Element builds against `stripe-java` 35.x, which speaks Stripe
+> API `2025-03-31.basil` or later. The Stripe account this Element is configured with must have its
+> API version pinned accordingly (**Workbench → API version upgrade**), and the webhook endpoint
+> should be created on the same version — older-version payloads no longer carry fields this
+> Element reads (e.g. `invoice.payment_intent`, `invoice.subscription`, subscription-level
+> `current_period_end`).
+
 Stripe credentials are configured through the **Configuration** tab of the dashboard plugin
 (`PUT /element/stripe/api/stripe/config`), which persists them to the database — the single
 source of truth. There are no attribute-based fallbacks for credentials: a mode with no saved
@@ -60,13 +67,14 @@ All endpoints are mounted under the configured RS root (default `/element/stripe
 | `PATCH` | `/stripe/customer/{customerId}` | Yes (session_secret) | Update a customer's email/name |
 | `POST` | `/stripe/customer/{customerId}/setup-intent` | Yes (session_secret) | Create a SetupIntent — client secret for Stripe.js card capture |
 | `GET` | `/stripe/customer/{customerId}/payment-methods` | Yes (session_secret) | List payment methods on file |
-| `POST` | `/stripe/customer/{customerId}/subscription` | Yes (session_secret) | Create a subscription (requires default payment method) |
+| `POST` | `/stripe/customer/{customerId}/subscription` | Yes (session_secret) | Create a subscription (single price or multi-item via `priceIds`; requires default payment method) |
 | `GET` | `/stripe/customer/{customerId}/invoices` | Yes (session_secret) | List invoices for a customer |
 | `GET` | `/stripe/customer/{customerId}/charges` | Yes (session_secret) | List charges for a customer |
 | `GET` | `/stripe/customer/{customerId}/upcoming-invoice` | Yes (session_secret) | Preview the customer's next invoice (pending metered usage) |
 | `GET` | `/stripe/customer/{customerId}/payment-intents` | Yes (session_secret) | List PaymentIntents for a customer |
 | `POST` | `/stripe/customer/{customerId}/portal-session` | Yes (session_secret) | Create a billing portal session |
-| `GET` | `/stripe/subscription/{subscriptionId}` | Yes (session_secret) | Get subscription status |
+| `GET` | `/stripe/subscription/{subscriptionId}` | Yes (session_secret) | Get subscription status (includes items) |
+| `PUT` | `/stripe/subscription/{subscriptionId}/items` | Yes (session_secret) | Reconcile a subscription's items to an exact price set (adds missing, deletes unlisted) |
 | `DELETE` | `/stripe/subscription/{subscriptionId}` | Yes (session_secret) | Cancel a subscription |
 | `POST` | `/stripe/payment-intent` | Yes (session_secret) | Create a Stripe PaymentIntent |
 | `POST` | `/stripe/checkout-session` | Yes (session_secret) | Create a Stripe-hosted Checkout Session |

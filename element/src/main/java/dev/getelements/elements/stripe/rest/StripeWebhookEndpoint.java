@@ -30,8 +30,12 @@ import dev.getelements.elements.stripe.event.StripeSubscriptionTrialWillEndEvent
 import dev.getelements.elements.stripe.event.StripeSubscriptionUpdatedEvent;
 import dev.getelements.elements.stripe.model.StripeConfig;
 import dev.getelements.elements.stripe.model.StripeMode;
+import dev.getelements.elements.stripe.model.SubscriptionItemSummary;
+
+import java.util.List;
 import dev.getelements.elements.stripe.service.StripeConfigService;
 import dev.getelements.elements.stripe.service.StripeEventLogService;
+import dev.getelements.elements.stripe.service.StripeInvoiceCompat;
 import dev.getelements.elements.stripe.service.StripeService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -241,15 +245,21 @@ public class StripeWebhookEndpoint {
 
                 final var invoice = (Invoice) event.getDataObjectDeserializer().deserializeUnsafe();
 
+                // basil+ invoices carry the payment link in the payments collection, which is not
+                // guaranteed to be present in webhook payloads; fall back to a retrieve-with-expand.
+                final var paymentIntentId = StripeInvoiceCompat.paymentIntentId(invoice) != null
+                        ? StripeInvoiceCompat.paymentIntentId(invoice)
+                        : resolveInvoicePaymentIntentQuietly(invoice.getId());
+
                 element.publish(new StripeInvoicePaymentSucceededEvent(
                         invoice.getId(),
-                        invoice.getPaymentIntent(),
+                        paymentIntentId,
                         invoice.getAmountPaid(),
                         invoice.getCurrency()
                 ));
 
                 final var invMeta = invoice.getMetadata();
-                stripeService.recordPaymentReceipt(invoice.getPaymentIntent(), invoice.getAmountPaid(),
+                stripeService.recordPaymentReceipt(paymentIntentId, invoice.getAmountPaid(),
                         invoice.getCurrency(), invMeta != null ? invMeta.get(StripeService.METADATA_USER_ID) : null);
             }
 
@@ -263,7 +273,7 @@ public class StripeWebhookEndpoint {
 
                 element.publish(new StripeInvoicePaymentFailedEvent(
                         invoice.getId(),
-                        invoice.getSubscription(),
+                        StripeInvoiceCompat.subscriptionId(invoice),
                         invoice.getCustomer(),
                         failureMessage
                 ));
@@ -278,7 +288,8 @@ public class StripeWebhookEndpoint {
                         sub.getId(),
                         sub.getCustomer(),
                         sub.getStatus(),
-                        meta != null ? meta.get(StripeService.METADATA_ORG_ID) : null
+                        meta != null ? meta.get(StripeService.METADATA_ORG_ID) : null,
+                        subscriptionItems(sub)
                 ));
             }
 
@@ -291,7 +302,8 @@ public class StripeWebhookEndpoint {
                         sub.getId(),
                         sub.getCustomer(),
                         sub.getStatus(),
-                        meta != null ? meta.get(StripeService.METADATA_ORG_ID) : null
+                        meta != null ? meta.get(StripeService.METADATA_ORG_ID) : null,
+                        subscriptionItems(sub)
                 ));
             }
 
@@ -353,6 +365,35 @@ public class StripeWebhookEndpoint {
             }
 
             default -> { /* unhandled event type — raw event already published above */ }
+        }
+    }
+
+    /**
+     * Maps the subscription's item lines to {@link SubscriptionItemSummary} values so typed-event
+     * consumers can see coverage changes (e.g. a newly metered product riding onto a plan
+     * subscription) without a follow-up read.
+     */
+    private static List<SubscriptionItemSummary> subscriptionItems(Subscription sub) {
+        return sub.getItems() != null && sub.getItems().getData() != null
+                ? sub.getItems().getData().stream()
+                        .map(item -> new SubscriptionItemSummary(
+                                item.getId(),
+                                item.getPrice() != null ? item.getPrice().getId() : null))
+                        .toList()
+                : List.of();
+    }
+
+    /**
+     * Best-effort fallback for resolving an invoice's PaymentIntent when the webhook payload does
+     * not carry the payments collection. Never fails the webhook: on any error the invoice is
+     * treated as having no payment-intent payment (Stripe will retry the delivery anyway if
+     * something is genuinely wrong).
+     */
+    private String resolveInvoicePaymentIntentQuietly(String invoiceId) {
+        try {
+            return stripeService.resolveInvoicePaymentIntent(invoiceId);
+        } catch (RuntimeException e) {
+            return null;
         }
     }
 

@@ -8,12 +8,14 @@ import com.stripe.param.ChargeListParams;
 import com.stripe.param.CustomerSearchParams;
 import com.stripe.param.CustomerUpdateParams;
 import com.stripe.param.CustomerListParams;
+import com.stripe.param.InvoiceCreatePreviewParams;
 import com.stripe.param.InvoiceListParams;
-import com.stripe.param.InvoiceUpcomingParams;
+import com.stripe.param.InvoiceRetrieveParams;
 import com.stripe.param.PaymentIntentListParams;
 import com.stripe.param.PriceListParams;
 import com.stripe.param.ProductListParams;
 import com.stripe.param.SubscriptionCreateParams;
+import com.stripe.param.SubscriptionUpdateParams;
 import com.stripe.param.billing.MeterEventCreateParams;
 import com.stripe.param.billing.MeterEventSummaryListParams;
 import com.stripe.param.billing.MeterListParams;
@@ -50,6 +52,7 @@ import dev.getelements.elements.stripe.model.PostingRecord;
 import dev.getelements.elements.stripe.model.PriceSummary;
 import dev.getelements.elements.stripe.model.ProductSummary;
 import dev.getelements.elements.stripe.model.StripeMode;
+import dev.getelements.elements.stripe.model.SubscriptionItemSummary;
 import dev.getelements.elements.stripe.model.SubscriptionListResponse;
 import dev.getelements.elements.stripe.model.SubscriptionStatusResponse;
 import dev.getelements.elements.stripe.model.UpcomingInvoiceSummary;
@@ -65,6 +68,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @ElementServiceExport(StripeService.class)
@@ -176,7 +180,7 @@ public class StripeServiceImpl implements StripeService {
 
             final var params = SetupIntentCreateParams.builder()
                     .setCustomer(customerId)
-                    .addPaymentMethodType("card")
+                    .addAllowedPaymentMethodType(SetupIntentCreateParams.AllowedPaymentMethodType.CARD)
                     .build();
 
             final var intent = gateway.createSetupIntent(params, mode);
@@ -330,10 +334,19 @@ public class StripeServiceImpl implements StripeService {
 
         try {
 
-            final var itemBuilder = SubscriptionCreateParams.Item.builder().setPrice(request.priceId());
             final var paramsBuilder = SubscriptionCreateParams.builder()
                     .setCustomer(customerId)
-                    .addItem(itemBuilder.build());
+                    // Flexible billing mode raises the item cap from 20 to 100 (API version
+                    // 2026-08-26.dahlia+), which the plan-subscription catalog needs headroom for.
+                    .setBillingMode(SubscriptionCreateParams.BillingMode.builder()
+                            .setType(SubscriptionCreateParams.BillingMode.Type.FLEXIBLE)
+                            .build());
+
+            final var priceIds = resolvePriceIds(request);
+            validateSharedCurrency(priceIds, mode);
+            for (final var priceId : priceIds) {
+                paramsBuilder.addItem(SubscriptionCreateParams.Item.builder().setPrice(priceId).build());
+            }
 
             if (request.description() != null) {
                 paramsBuilder.setDescription(request.description());
@@ -345,6 +358,110 @@ public class StripeServiceImpl implements StripeService {
 
             final var sub = gateway.createSubscription(paramsBuilder.build(), request.idempotencyKey(), mode);
             return toStatusResponse(sub);
+
+        } catch (StripeException e) {
+            throw stripeError(e);
+        }
+    }
+
+    /**
+     * Validates the request's price form (single {@code priceId} vs. multi-item {@code priceIds} —
+     * exactly one, no blanks, no duplicates) and returns the effective price list. A metered price
+     * must exist on at most one live subscription per customer; callers reconciling a catalog must
+     * use {@link #updateSubscriptionItems} rather than creating a second subscription.
+     */
+    private static List<String> resolvePriceIds(CreateSubscriptionRequest request) {
+        final var single = request.priceId();
+        final var multi = request.priceIds();
+        final var hasSingle = single != null && !single.isBlank();
+        final var hasMulti = multi != null && !multi.isEmpty();
+        if (hasSingle && hasMulti) {
+            throw new IllegalArgumentException("CreateSubscriptionRequest accepts either priceId or priceIds, not both");
+        }
+        if (hasMulti) {
+            if (multi.stream().anyMatch(p -> p == null || p.isBlank())) {
+                throw new IllegalArgumentException("CreateSubscriptionRequest.priceIds contains a blank price id");
+            }
+            return multi.stream().distinct().toList();
+        }
+        if (hasSingle) {
+            return List.of(single);
+        }
+        throw new IllegalArgumentException("CreateSubscriptionRequest requires a priceId or priceIds");
+    }
+
+    /**
+     * Ensures every requested price bills the same currency — Stripe rejects a subscription whose
+     * items mix currencies, and a clear pre-flight error beats a failed create/update after partial
+     * work. An unknown price id surfaces here as Stripe's own retrieval error (a clear failure
+     * naming the id); a resolvable price with no currency is skipped and left to Stripe's own
+     * validation at apply time.
+     */
+    private void validateSharedCurrency(List<String> priceIds, StripeMode mode) throws StripeException {
+        String currency = null;
+        for (final var priceId : priceIds) {
+            final var price = gateway.retrievePrice(priceId, mode);
+            if (price == null || price.getCurrency() == null) {
+                continue;
+            }
+            if (currency == null) {
+                currency = price.getCurrency();
+            } else if (!currency.equals(price.getCurrency())) {
+                throw new IllegalArgumentException(
+                        "All prices on a subscription must share a currency: found '" + currency
+                                + "' and '" + price.getCurrency() + "' on " + priceId);
+            }
+        }
+    }
+
+    @Override
+    public SubscriptionStatusResponse updateSubscriptionItems(String subscriptionId, List<String> priceIds, String idempotencyKey, StripeMode mode) {
+
+        if (priceIds == null || priceIds.isEmpty() || priceIds.stream().anyMatch(p -> p == null || p.isBlank())) {
+            throw new IllegalArgumentException("updateSubscriptionItems requires a non-empty list of price ids");
+        }
+
+        // Duplicates in the request would produce duplicate Stripe items; the desired set is the
+        // distinct price list, in the order first given.
+        final var desired = priceIds.stream().distinct().toList();
+
+        try {
+
+            // Reconcile against the live subscription, not the request alone: keeping an existing
+            // item requires its id (a bare price would add a duplicate line), and removing a stale
+            // item requires marking that item deleted.
+            final var current = gateway.retrieveSubscription(subscriptionId, mode);
+            final var currentItems = current.getItems() != null && current.getItems().getData() != null
+                    ? current.getItems().getData()
+                    : List.<com.stripe.model.SubscriptionItem>of();
+
+            final var requested = Set.copyOf(desired);
+            final var builder = SubscriptionUpdateParams.builder();
+
+            validateSharedCurrency(desired, mode);
+
+            for (final var priceId : desired) {
+                final var existing = currentItems.stream()
+                        .filter(item -> item.getPrice() != null && priceId.equals(item.getPrice().getId()))
+                        .findFirst();
+                final var itemBuilder = SubscriptionUpdateParams.Item.builder().setPrice(priceId);
+                existing.ifPresent(item -> itemBuilder.setId(item.getId()));
+                builder.addItem(itemBuilder.build());
+            }
+
+            for (final var item : currentItems) {
+                // An unresolvable price id is kept, never deleted — deleting an item we cannot
+                // attribute to a price is irreversible on live billing data.
+                if (item.getPrice() != null && !requested.contains(item.getPrice().getId())) {
+                    builder.addItem(SubscriptionUpdateParams.Item.builder()
+                            .setId(item.getId())
+                            .setDeleted(true)
+                            .build());
+                }
+            }
+
+            final var updated = gateway.updateSubscription(subscriptionId, builder.build(), idempotencyKey, mode);
+            return toStatusResponse(updated);
 
         } catch (StripeException e) {
             throw stripeError(e);
@@ -921,7 +1038,7 @@ public class StripeServiceImpl implements StripeService {
             return gateway.listInvoices(builder.build(), mode).getData().stream()
                     .map(inv -> new InvoiceSummary(
                             inv.getId(),
-                            inv.getSubscription(),
+                            StripeInvoiceCompat.subscriptionId(inv),
                             inv.getAmountPaid(),
                             inv.getCurrency(),
                             inv.getStatus(),
@@ -970,18 +1087,18 @@ public class StripeServiceImpl implements StripeService {
 
         try {
 
-            final var params = InvoiceUpcomingParams.builder()
+            final var params = InvoiceCreatePreviewParams.builder()
                     .setCustomer(customerId)
                     .build();
 
-            final var invoice = gateway.retrieveUpcomingInvoice(params, mode);
+            final var invoice = gateway.previewInvoice(params, mode);
 
             final var lines = invoice.getLines().getData().stream()
                     .map(line -> new UpcomingInvoiceSummary.UpcomingInvoiceLine(
                             line.getDescription(),
                             line.getAmount() != null ? line.getAmount() : 0L,
                             line.getQuantity(),
-                            line.getType()))
+                            invoiceLineType(line)))
                     .toList();
 
             return Optional.of(new UpcomingInvoiceSummary(
@@ -1149,11 +1266,58 @@ public class StripeServiceImpl implements StripeService {
                 txn.getDao(ReceiptDao.class).createReceipt(receipt));
     }
 
+    @Override
+    public String resolveInvoicePaymentIntent(String invoiceId, StripeMode mode) {
+        try {
+            final var params = InvoiceRetrieveParams.builder()
+                    .addExpand("payments.data.payment.payment_intent")
+                    .build();
+            return StripeInvoiceCompat.paymentIntentId(gateway.retrieveInvoice(invoiceId, params, mode));
+        } catch (StripeException e) {
+            throw stripeError(e);
+        }
+    }
+
+    /**
+     * Derives the legacy line "type" label ({@code subscription} / {@code invoiceitem}) from the
+     * line's basil+ {@code parent} — Stripe API 2025-03-31.basil removed
+     * {@code InvoiceLineItem.type}.
+     */
+    private static String invoiceLineType(com.stripe.model.InvoiceLineItem line) {
+        if (line.getParent() == null || line.getParent().getSubscriptionItemDetails() == null) {
+            return "invoiceitem";
+        }
+        return "subscription";
+    }
+
+    /**
+     * The subscription's next renewal boundary. Stripe API 2025-03-31.basil removed the
+     * subscription-level {@code current_period_end} (multiple items may bill on different cycles);
+     * the latest item period end is used as the subscription-wide "renews by" timestamp.
+     */
+    private static Instant subscriptionPeriodEnd(com.stripe.model.Subscription sub) {
+        if (sub.getItems() == null || sub.getItems().getData() == null) {
+            return null;
+        }
+        return sub.getItems().getData().stream()
+                .map(com.stripe.model.SubscriptionItem::getCurrentPeriodEnd)
+                .filter(Objects::nonNull)
+                .max(Long::compare)
+                .map(Instant::ofEpochSecond)
+                .orElse(null);
+    }
+
     private SubscriptionStatusResponse toStatusResponse(com.stripe.model.Subscription sub) {
-        final var periodEnd = sub.getCurrentPeriodEnd() != null
-                ? Instant.ofEpochSecond(sub.getCurrentPeriodEnd()).toString()
-                : null;
-        return new SubscriptionStatusResponse(sub.getId(), sub.getStatus(), periodEnd);
+        final var periodEndInstant = subscriptionPeriodEnd(sub);
+        final var periodEnd = periodEndInstant != null ? periodEndInstant.toString() : null;
+        final var items = sub.getItems() != null && sub.getItems().getData() != null
+                ? sub.getItems().getData().stream()
+                        .map(item -> new SubscriptionItemSummary(
+                                item.getId(),
+                                item.getPrice() != null ? item.getPrice().getId() : null))
+                        .toList()
+                : List.<SubscriptionItemSummary>of();
+        return new SubscriptionStatusResponse(sub.getId(), sub.getStatus(), periodEnd, items);
     }
 
     private PriceSummary mapPrice(com.stripe.model.Price price) {

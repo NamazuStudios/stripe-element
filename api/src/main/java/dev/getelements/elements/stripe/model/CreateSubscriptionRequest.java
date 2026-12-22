@@ -1,5 +1,6 @@
 package dev.getelements.elements.stripe.model;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -12,16 +13,35 @@ import java.util.Map;
  *                       {@code addon_id}) for reconciliation in the Stripe dashboard
  * @param idempotencyKey optional caller-supplied idempotency key; retrying the same key is a no-op —
  *                       Stripe returns the original result without creating a duplicate subscription
+ * @param priceIds       multi-item form: create the subscription with one item per price. Exactly one
+ *                       of {@code priceId} / {@code priceIds} must be set. Use this for plan
+ *                       subscriptions that carry several metered products on one invoice; all prices
+ *                       must share the subscription's currency.
  */
 public record CreateSubscriptionRequest(
         String priceId,
         String description,
         Map<String, String> metadata,
-        String idempotencyKey) {
+        String idempotencyKey,
+        List<String> priceIds) {
+
+    /** Compatibility constructor for callers predating the multi-item form (single price). */
+    public CreateSubscriptionRequest(
+            String priceId,
+            String description,
+            Map<String, String> metadata,
+            String idempotencyKey) {
+        this(priceId, description, metadata, idempotencyKey, null);
+    }
 
     /** Convenience factory for the common case where only a price ID is needed. */
     public static CreateSubscriptionRequest of(String priceId) {
         return new CreateSubscriptionRequest(priceId, null, null, null);
+    }
+
+    /** Convenience factory for the multi-item form (one item per price, no metadata). */
+    public static CreateSubscriptionRequest ofPrices(List<String> priceIds) {
+        return new CreateSubscriptionRequest(null, null, null, null, priceIds);
     }
 
 }

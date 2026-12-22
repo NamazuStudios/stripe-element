@@ -27,6 +27,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import dev.getelements.elements.stripe.model.SubscriptionItemSummary;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -332,11 +333,14 @@ class StripeWebhookEndpointTest {
     void invoicePaymentSucceeded_publishesTypedEventAndSavesReceipt() throws Exception {
 
         final String payload = """
-                {"id":"evt_inv_1","object":"event","api_version":"2024-04-10",
+                {"id":"evt_inv_1","object":"event","api_version":"2025-03-31.basil",
                  "created":1234567890,"livemode":false,
                  "type":"invoice.payment_succeeded",
                  "data":{"object":{"id":"in_001","object":"invoice",
-                 "payment_intent":"pi_inv_001","amount_paid":999,"currency":"usd",
+                 "payments":{"object":"list","data":[
+                    {"id":"ip_001","object":"invoice_payment","status":"paid",
+                     "payment":{"type":"payment_intent","payment_intent":"pi_inv_001"}}]},
+                 "amount_paid":999,"currency":"usd",
                  "metadata":{"userId":"user_xyz"}}}}""";
 
         endpoint.receiveWebhook(payload, sig(payload));
@@ -356,11 +360,12 @@ class StripeWebhookEndpointTest {
     void invoicePaymentFailed_publishesCorrectEvent() throws Exception {
 
         final String payload = """
-                {"id":"evt_inv_fail_1","object":"event","api_version":"2024-04-10",
+                {"id":"evt_inv_fail_1","object":"event","api_version":"2025-03-31.basil",
                  "created":1234567890,"livemode":false,
                  "type":"invoice.payment_failed",
                  "data":{"object":{"id":"in_002","object":"invoice",
-                 "subscription":"sub_fail_001","customer":"cus_fail_001",
+                 "parent":{"type":"subscription_details","subscription_details":{"subscription":"sub_fail_001"}},
+                 "customer":"cus_fail_001",
                  "last_finalization_error":{"message":"Your card has insufficient funds."}}}}""";
 
         endpoint.receiveWebhook(payload, sig(payload));
@@ -399,7 +404,10 @@ class StripeWebhookEndpointTest {
                  "created":1234567890,"livemode":false,
                  "type":"customer.subscription.created",
                  "data":{"object":{"id":"sub_001","object":"subscription",
-                 "customer":"cus_001","status":"active"}}}""";
+                 "customer":"cus_001","status":"active",
+                 "items":{"object":"list","data":[
+                    {"id":"si_001","object":"subscription_item","price":{"id":"price_001","object":"price"}},
+                    {"id":"si_002","object":"subscription_item","price":{"id":"price_002","object":"price"}}]}}}}""";
 
         endpoint.receiveWebhook(payload, sig(payload));
 
@@ -408,6 +416,9 @@ class StripeWebhookEndpointTest {
         assertEquals("sub_001", typed.subscriptionId());
         assertEquals("cus_001", typed.customerId());
         assertEquals("active", typed.status());
+        assertEquals(List.of(
+                new SubscriptionItemSummary("si_001", "price_001"),
+                new SubscriptionItemSummary("si_002", "price_002")), typed.items());
     }
 
     // --- customer.subscription.updated ---
@@ -420,7 +431,9 @@ class StripeWebhookEndpointTest {
                  "created":1234567890,"livemode":false,
                  "type":"customer.subscription.updated",
                  "data":{"object":{"id":"sub_upd_001","object":"subscription",
-                 "customer":"cus_upd_001","status":"active"}}}""";
+                 "customer":"cus_upd_001","status":"active",
+                 "items":{"object":"list","data":[
+                    {"id":"si_upd_001","object":"subscription_item","price":{"id":"price_upd_001","object":"price"}}]}}}}""";
 
         endpoint.receiveWebhook(payload, sig(payload));
 
@@ -429,6 +442,7 @@ class StripeWebhookEndpointTest {
         assertEquals("sub_upd_001", typed.subscriptionId());
         assertEquals("cus_upd_001", typed.customerId());
         assertEquals("active", typed.status());
+        assertEquals(List.of(new SubscriptionItemSummary("si_upd_001", "price_upd_001")), typed.items());
     }
 
     // --- customer.subscription.deleted ---
