@@ -144,7 +144,9 @@ public class StripeWebhookEndpoint {
     public Response receiveWebhook(
             String payload,
             @HeaderParam("Stripe-Signature") String sigHeader) {
-        return processWebhook(payload, sigHeader, configService.getConfig().webhookSecret());
+        // The unscoped route serves whichever account the default mode resolves to — the
+        // mode-scoped /{mode} routes are the recommended wiring for dual-account setups.
+        return processWebhook(payload, sigHeader, configService.getConfig().webhookSecret(), configService.resolveDefaultMode());
     }
 
     @POST
@@ -172,10 +174,10 @@ public class StripeWebhookEndpoint {
                     .build();
         }
 
-        return processWebhook(payload, sigHeader, configService.getConfig(mode).webhookSecret());
+        return processWebhook(payload, sigHeader, configService.getConfig(mode).webhookSecret(), mode);
     }
 
-    private Response processWebhook(String payload, String sigHeader, String secret) {
+    private Response processWebhook(String payload, String sigHeader, String secret, final StripeMode mode) {
 
         if (secret == null || secret.isBlank()) {
             return Response.status(503)
@@ -198,7 +200,7 @@ public class StripeWebhookEndpoint {
         eventLogService.logEvent(event.getId(), event.getType());
 
         try {
-            dispatchTypedEvent(event);
+            dispatchTypedEvent(event, mode);
         } catch (EventDataObjectDeserializationException e) {
             // API version mismatch between this SDK and the incoming event — raw event was
             // already published above so consumers relying on RAW_WEBHOOK still fire.
@@ -208,7 +210,7 @@ public class StripeWebhookEndpoint {
         return Response.ok("{\"received\":true}").build();
     }
 
-    private void dispatchTypedEvent(Event event) throws EventDataObjectDeserializationException {
+    private void dispatchTypedEvent(Event event, final StripeMode mode) throws EventDataObjectDeserializationException {
 
         switch (event.getType()) {
 
@@ -254,7 +256,7 @@ public class StripeWebhookEndpoint {
                 // guaranteed to be present in webhook payloads; fall back to a retrieve-with-expand.
                 final var paymentIntentId = StripeInvoiceCompat.paymentIntentId(invoice) != null
                         ? StripeInvoiceCompat.paymentIntentId(invoice)
-                        : resolveInvoicePaymentIntentQuietly(invoice.getId());
+                        : resolveInvoicePaymentIntentQuietly(invoice.getId(), mode);
 
                 elementRegistry.publish(new StripeInvoicePaymentSucceededEvent(
                         invoice.getId(),
@@ -353,7 +355,7 @@ public class StripeWebhookEndpoint {
                 // webhook dispatch (the readiness flip downstream is unaffected).
                 if (si.getPaymentMethod() != null && si.getCustomer() != null) {
                     try {
-                        stripeService.setDefaultPaymentMethod(si.getCustomer(), si.getPaymentMethod());
+                        stripeService.setDefaultPaymentMethod(si.getCustomer(), si.getPaymentMethod(), mode);
                     } catch (RuntimeException e) {
                         logger.error("Failed to set the default payment method for customer {} "
                                 + "from setup_intent {} — subscriptions for this customer will fail "
@@ -411,9 +413,9 @@ public class StripeWebhookEndpoint {
      * treated as having no payment-intent payment (Stripe will retry the delivery anyway if
      * something is genuinely wrong).
      */
-    private String resolveInvoicePaymentIntentQuietly(String invoiceId) {
+    private String resolveInvoicePaymentIntentQuietly(String invoiceId, final StripeMode mode) {
         try {
-            return stripeService.resolveInvoicePaymentIntent(invoiceId);
+            return stripeService.resolveInvoicePaymentIntent(invoiceId, mode);
         } catch (RuntimeException e) {
             return null;
         }
