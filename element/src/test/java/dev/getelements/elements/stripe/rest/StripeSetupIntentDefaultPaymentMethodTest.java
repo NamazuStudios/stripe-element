@@ -101,4 +101,32 @@ class StripeSetupIntentDefaultPaymentMethodTest {
                         org.mockito.ArgumentMatchers.anyString());
     }
 
+    /**
+     * The dual-account regression: the mode-scoped route ({@code /stripe/webhook/{mode}}) must
+     * carry ITS mode into the Stripe calls — the first cut of the default-PM fix dispatched with
+     * the no-mode default, so a sandbox-route webhook updated the customer on the PRODUCTION
+     * account (customer_not_found there, swallowed best-effort) and the sandbox customer's
+     * default payment method stayed unset. Found live while verifying the fix on stage.
+     */
+    @Test
+    void setupIntentSucceeded_onTheSandboxRoute_carriesSandboxMode() throws Exception {
+
+        final String payload = """
+                {"id":"evt_si_3","object":"event","api_version":"2025-03-31.basil",
+                 "created":1234567890,"livemode":false,
+                 "type":"setup_intent.succeeded",
+                 "data":{"object":{"id":"seti_003","object":"setup_intent",
+                 "customer":"cus_sb_001","payment_method":"pm_sb_001","status":"succeeded"}}}""";
+
+        final var response = endpoint.receiveWebhook(payload, sig(payload), "sandbox");
+
+        assertEquals(200, response.getStatus());
+        // SANDBOX — not the config's default (PRODUCTION) — rides the dispatch on the
+        // mode-scoped route.
+        verify(stripeService, atLeastOnce())
+                .setDefaultPaymentMethod("cus_sb_001", "pm_sb_001", StripeMode.SANDBOX);
+        org.mockito.Mockito.verify(stripeService, org.mockito.Mockito.never())
+                .setDefaultPaymentMethod("cus_sb_001", "pm_sb_001", StripeMode.PRODUCTION);
+    }
+
 }
