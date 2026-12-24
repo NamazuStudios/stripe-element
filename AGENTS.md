@@ -1,6 +1,10 @@
-# AGENTS.md - element-example
+# AGENTS.md - Stripe Element
 
-This is a reference/example project for **Namazu Elements 3.7**, demonstrating how to build a custom Element using the multi-module Maven structure, REST endpoints, Guice DI, and the `.elm` archive format.
+This project is the **Stripe Element** for Namazu Elements — metered billing, subscriptions,
+Customer Portal, and webhook handling on top of one or two Stripe accounts (production + sandbox
+"modes"). The sections below are the generic Namazu Elements patterns; the
+**[Stripe Element Integration Notes](#stripe-element-integration-notes-for-consuming-elements)**
+section is what other Elements must know *before* building on this one.
 
 ## Project Structure
 
@@ -106,6 +110,93 @@ For database access, see **[MORPHIA.md](MORPHIA.md)**. It covers `Transaction`, 
 | `Element.publish(Event)` | Broadcast events to other Elements |
 | `User.Level.UNPRIVILEGED` | Sentinel for unauthenticated/guest users |
 | `AuthSchemes.SESSION_SECRET` | Header name for session auth (`"session_secret"`) |
+
+## Stripe Element Integration Notes (for consuming Elements)
+
+Everything here was learned integrating this element into `namazu-cloud-element` (metered billing
+for cloud instances — issues #674/#672/#676 there). Read this before building a consumer; most of
+these failure modes are **silent**.
+
+### Consuming the service
+- The `api` module is `provided` scope in your `element` module; declare the element dependency
+  (`@ElementDependency`) in your `package-info.java`, then
+  `element.getServiceLocator().getInstance(StripeService.class)`.
+- **Every service method has a mode-aware overload.** `StripeMode.PRODUCTION` and
+  `StripeMode.SANDBOX` are two separate Stripe accounts with separate keys. In any code that runs
+  in a per-account context (webhook dispatch, per-org billing), resolve the mode ONCE and pass the
+  mode-aware variant everywhere — see the threading gotcha below.
+
+### The Stripe catalog is built by hand — nothing provisions it for you
+- Metered billing needs, per billable unit: a **meter** (`mtr_...`), a **product**, and a **price**
+  on that product — created in the Stripe dashboard (meters are dashboard-only). There is no
+  catalog bootstrap; the consuming element's config just names price IDs.
+- **Missing meter:** posting an event name with no dashboard meter fails with
+  `No active meter found for event name "X"` — the reconciler logs ONE actionable WARN and retries
+  the batch forever. Create the meter with the exact event name.
+- **Sub-century prices:** `unit_amount` rejects values below 1; use `unit_amount_decimal`
+  (e.g. `0.05` = $0.05 per unit) — the established pattern for GB-hour-class rates.
+- **Plan subscriptions are provisioned by the consumer, not the dashboard.** For an org-level
+  metered plan, the consuming element creates ONE subscription with one item per priced meter
+  (`createSubscription` with the full price-ID list; `updateSubscriptionItems` to reconcile).
+- **A price on an ARCHIVED product kills the whole create.** `createSubscription` with any item
+  whose product is archived is rejected wholesale ("The product `prod_...` containing `price_...`
+  is archived") — if the consumer retries per pass, every org fails forever, silently. Keep armed
+  price lists to prices on active products, and validate at arm time (namazu-cloud-element#676).
+
+### Default payment method: attaching a card is NOT enough
+- `createSubscription` requires `invoice_settings.default_payment_method`. A confirmed SetupIntent
+  attaches the card but does **not** set the default — the Customer Portal sets it automatically.
+- Since element 1.0.14, the `setup_intent.succeeded` webhook sets the default PM itself
+  (best-effort: failures are logged, never fail the dispatch). **1.0.14 shipped a mode bug** —
+  use 1.0.15+ (see threading below). Consumers on older versions must set the default themselves
+  or subscription creation fails with "no payment method on file" while the readiness flag says
+  the opposite.
+
+### Webhook wiring (dual-account)
+- Create **one dashboard webhook endpoint per Stripe account**, pointing at the **mode-scoped
+  route**: `.../stripe/webhook/production` and `.../stripe/webhook/sandbox`. The unscoped
+  `/stripe/webhook` route serves the default mode only — don't wire it for dual-account setups.
+- Subscribe the endpoint to all handled events: `checkout.session.completed`,
+  `customer.updated`, `customer.source/card/bank_account.updated`,
+  `customer.subscription.created/updated/deleted/paused/trial_will_end`,
+  `invoice.payment_failed`, `invoice.payment_succeeded`,
+  `payment_intent.succeeded/canceled/payment_failed`,
+  `payment_method.attached/detached/updated`, `setup_intent.succeeded`.
+- Each endpoint's signing secret (`whsec_...`) goes into that mode's config
+  (`StripeConfigService.getConfig(mode)`). Verify against the event log:
+  `GET /element/stripe/api/stripe/events` lists the most recently received webhooks.
+
+### Event dispatch gotchas (the silent ones — namazu-cloud-element#674)
+- **Publish through the element-scoped registry.** A REST endpoint must publish events via
+  `ElementRegistrySupplier.getElementLocal(...).get()` — a private bus/field inside the endpoint
+  works within the element and reaches NO consumer, with zero errors anywhere. This cost days to
+  find.
+- **Consumers register via `@ElementService(...)` in `package-info.java`**, not Guice
+  bind/expose — the registry scans element service declarations; bare Guice bindings are
+  invisible to `findInstance` scans.
+- **Thread the route's mode through the dispatch.** Resolve the mode once (the
+  `/webhook/{mode}` path param, or `resolveDefaultMode()` on the unscoped route) and pass it into
+  every mode-aware call inside the dispatch. The no-mode default methods resolve
+  `resolveDefaultMode()` — with both accounts configured, a sandbox-route handler that calls them
+  hits the PRODUCTION account (`customer_not_found`), and best-effort catches swallow it (that
+  exact bug shipped in 1.0.14; fixed in 1.0.15).
+- **Best-effort pattern for side effects in the dispatch:** catch, log an actionable error naming
+  the entity, and never fail the webhook response — failing it makes Stripe retry and the typed
+  event still must not double-dispatch.
+- `ElementEventConsumerRecord.isDirectDispatch` matches Event **subtypes** — consumers registered
+  for a base event type receive its subtypes too.
+
+### Test-mode realities and verification recipes
+- Sandbox account: REAL cards decline at SetupIntent confirm ("real card while testing"); probe
+  with test tokens (`pm_card_visa`). Production: test cards decline; only real cards.
+- Invoice preview: `POST /v1/invoices/create_preview` with `customer` + `subscription` — metered
+  usage shows as line items with quantity (the `GET /v1/invoices/upcoming` endpoint is deprecated
+  and rejected).
+- Account health: `/v1/accounts/self` (`charges_enabled`, `payouts_enabled`, capabilities —
+  e.g. `cartes_bancaires: pending` is the benign default for non-French accounts; co-badged cards
+  still process over Visa/MC).
+- Local harness: the element resolves elm artifacts from the Maven repo — pin the released
+  version you're testing against in the consumer's debug runner.
 
 ## Static & UI Content
 
